@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <!-- A local parent in a sibling file whose dependencyManagement the second execution collapses into the BOM. -->
+  <groupId>org.codehaus.mojo.flatten.its</groupId>
+  <artifactId>flatten-second-execution-collapsed-parent-common</artifactId>
+  <version>LOCAL</version>
+  <packaging>pom</packaging>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.codehaus.mojo.flatten.its</groupId>
+        <artifactId>from-local-parent</artifactId>
+        <version>5.6.7</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

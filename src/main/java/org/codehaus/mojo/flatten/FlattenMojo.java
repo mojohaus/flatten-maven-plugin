@@ -275,7 +275,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * this is only done for projects with packaging other than <code>pom</code>. You may want to also do this for
      * <code>pom</code> packages projects by setting this parameter to <code>true</code> or you can use
      * <code>false</code> in order to only generate the flattened POM but never set it as POM file. If
-     * <code>flattenMode</code> is set to <code>bom</code> or <code>resolveCiFriendliesOnly</code> (including
+     * <code>flattenMode</code> is set to <code>bom</code>, <code>standaloneBom</code> or <code>resolveCiFriendliesOnly</code> (including
      * <code>byPackaging</code> on <code>pom</code> packaging) the default value will be <code>true</code>, also for
      * projects with packaging <code>pom</code>.
      */
@@ -430,6 +430,13 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * See <a href="https://maven.apache.org/maven-ci-friendly.html">Maven CI Friendly</a> for further details.</td>
      * </tr>
      * <tr>
+     * <td>standaloneBom</td>
+     * <td>For a <code>pom</code> packaged BOM that inherits a parent for its build only: keeps only the
+     * interpolated <code>dependencyManagement</code> of the project and of the local
+     * parents <code>flattenRelativePathParent</code> collapses, and removes the parent, build, plugin management,
+     * properties, dependencies, repositories and profiles. Available since 1.10.3.</td>
+     * </tr>
+     * <tr>
      * <td>byPackaging</td>
      * <td><code>resolveCiFriendliesOnly</code> for <code>pom</code> packaging, <code>defaults</code> otherwise.
      * Available since 1.10.0.</td>
@@ -567,6 +574,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
         if (this.flattenMode == FlattenMode.byPackaging) {
             this.flattenMode = FlattenMode.forPackaging(this.project.getPackaging());
         }
+        if (this.flattenMode == FlattenMode.standaloneBom && !"pom".equals(this.project.getPackaging())) {
+            throw new MojoFailureException("flattenMode standaloneBom publishes a BOM and needs pom packaging, but "
+                    + this.project.getId() + " has " + this.project.getPackaging() + " packaging");
+        }
 
         inheritanceAssembler.flattenDependencyMode = this.flattenDependencyMode;
 
@@ -578,7 +589,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
                 .setRevisionVariablePattern(String.format("${%s}", revisionVariableName));
 
         restoreSourcePomIfFlattenedPomIsGone();
-        File originalPomFile = this.project.getFile();
+        File originalPomFile = getSourcePomFile();
         Model processedOriginalPom = getProcessedOriginalPom(originalPomFile);
         Path flattenedPomFile = getFlattenedPomFile();
         Model flattenedPom;
@@ -880,9 +891,46 @@ public class FlattenMojo extends AbstractFlattenMojo {
         }
     }
 
+    /**
+     * <code>standaloneBom</code> is a publication contract, not a preset: <code>pomElements</code> may configure the
+     * elements it leaves alone, but not change the handling of one it fixes, such as keeping the parent.
+     */
+    private static void rejectStandaloneBomOverrides(FlattenDescriptor pomElements) throws MojoFailureException {
+        FlattenDescriptor contract = FlattenMode.standaloneBom.getDescriptor();
+        List<String> conflicts = new ArrayList<>();
+        for (Map.Entry<String, ElementHandling> fixed :
+                contract.getName2handlingMap().entrySet()) {
+            ElementHandling configured = pomElements.getName2handlingMap().get(fixed.getKey());
+            if (configured != null && configured != fixed.getValue()) {
+                conflicts.add(fixed.getKey() + "=" + configured + " (standaloneBom: " + fixed.getValue() + ")");
+            }
+        }
+        if (!conflicts.isEmpty()) {
+            throw new MojoFailureException(
+                    "flattenMode standaloneBom fixes these pomElements, which are configured otherwise: " + conflicts);
+        }
+    }
+
+    /**
+     * @return the project's own POM file. An earlier execution that updated the POM file repointed the project at its
+     *         flattened POM, which lives in another directory, so a relative parent path would no longer resolve.
+     */
+    private File getSourcePomFile() {
+        Object[] source = (Object[]) this.project.getContextValue(SOURCE_POM_KEY);
+        return source == null ? this.project.getFile() : (File) source[0];
+    }
+
+    /**
+     * @return the project's original model before any execution of this goal replaced it with a flattened one.
+     */
+    private Model getSourceModel() {
+        Object[] source = (Object[]) this.project.getContextValue(SOURCE_POM_KEY);
+        return source == null ? this.project.getOriginalModel() : (Model) source[1];
+    }
+
     private void resolveParentVersionFromReactor(Model flattenedPom) throws MojoExecutionException {
         Parent published = flattenedPom.getParent();
-        Model originalModel = this.project.getOriginalModel();
+        Model originalModel = getSourceModel();
         Parent original = originalModel == null ? null : originalModel.getParent();
         Parent resolved = this.project.getModel().getParent();
 
@@ -1217,7 +1265,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * Maven 4 the source model is used and contributions made by Maven 4 model transformers are not preserved.
      */
     private Model getProcessedOriginalPom(File pomFile) throws MojoExecutionException {
-        Model original = this.project.getOriginalModel();
+        Model original = getSourceModel();
         if (original == null || !isMaven3()) {
             return null;
         }
@@ -1466,7 +1514,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
         return null;
     }
 
-    private FlattenDescriptor getFlattenDescriptor() {
+    private FlattenDescriptor getFlattenDescriptor() throws MojoFailureException {
         FlattenDescriptor descriptor = this.pomElements;
         if (descriptor == null) {
             FlattenMode mode = this.flattenMode;
@@ -1487,13 +1535,17 @@ public class FlattenMojo extends AbstractFlattenMojo {
                 descriptor = new FlattenDescriptor(rawDescriptor);
             }
 
+            if (this.flattenMode == FlattenMode.standaloneBom) {
+                rejectStandaloneBomOverrides(descriptor);
+            }
             if (this.flattenMode != null) {
                 descriptor = descriptor.merge(this.flattenMode.getDescriptor());
             }
         }
-        if (this.flattenRelativePathParent) {
+        if (this.flattenRelativePathParent && descriptor.getParent() != ElementHandling.remove) {
             // The collapsed model carries the promoted external parent; a handling such as the one
             // resolveCiFriendliesOnly sets would re-read Maven's resolved model and pick the local parent again.
+            // A parent that is removed has nothing to promote, so it stays removed.
             descriptor.setParent(ElementHandling.interpolate);
         }
         descriptor.setDefaultOperation(defaultOperation);
@@ -2178,7 +2230,9 @@ public class FlattenMojo extends AbstractFlattenMojo {
     public boolean isUpdatePomFile() {
 
         if (this.updatePomFile == null) {
-            if (this.flattenMode == FlattenMode.bom || this.flattenMode == FlattenMode.resolveCiFriendliesOnly) {
+            if (this.flattenMode == FlattenMode.bom
+                    || this.flattenMode == FlattenMode.resolveCiFriendliesOnly
+                    || this.flattenMode == FlattenMode.standaloneBom) {
                 return true;
             }
             if ("pom".equals(this.project.getPackaging())) {

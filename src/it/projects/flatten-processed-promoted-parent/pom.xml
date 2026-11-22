@@ -13,6 +13,7 @@
   <modules>
     <module>child</module>
     <module>ci-friendly-child</module>
+    <module>bom</module>
   </modules>
   <dependencyManagement>
     <dependencies>

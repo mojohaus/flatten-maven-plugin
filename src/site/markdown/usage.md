@@ -34,7 +34,7 @@ The flattened POM is written to the build directory (`target/.flattened-pom.xml`
 
 The generated flattened POM will be set as POM file to the current project only for projects with packaging other than `pom`. You may want to also do this for `pom` packaging projects by setting the parameter `updatePomFile` to `true`.
 
-If `flattenMode` is set to `bom` or `resolveCiFriendliesOnly`, or to `byPackaging` on a `pom` packaging project, the generated flattened POM will be set as a project POM file also for `pom` packaging.
+If `flattenMode` is set to `bom`, `standaloneBom` or `resolveCiFriendliesOnly`, or to `byPackaging` on a `pom` packaging project, the generated flattened POM will be set as a project POM file also for `pom` packaging.
 
 Setting generated flattened POM as a project POM file will allow to install/deploy the generated POM instead of actual project POM file.
 
@@ -61,3 +61,28 @@ A shared parent often has two kinds of descendants. Parent POMs must keep the bu
 ```
 
 As with "resolveCiFriendliesOnly", a `pom` packaging project then installs and deploys its flattened POM without setting `updatePomFile`.
+
+Publish a BOM that inherits a parent for its build only
+-------------------------------------------------------
+
+A BOM can inherit a shared parent's plugin management and flatten configuration without publishing that parent, because an importer takes the imported POM's whole effective `dependencyManagement`, inherited entries included. The mode "standaloneBom" publishes the `dependencyManagement` declared by the BOM and, when `flattenRelativePathParent` is enabled, the `dependencyManagement` inherited from collapsed local parents, with `${revision}` resolved. It excludes `dependencyManagement` inherited only from external parents, and removes the parent, build, plugin management, properties, dependencies, repositories and profiles. It requires `pom` packaging.
+
+What is published:
+
+|                                       Source                                       |     Published     |
+|------------------------------------------------------------------------------------|-------------------|
+| The BOM's own `dependencyManagement`                                               | yes               |
+| `dependencyManagement` of local parents collapsed by `flattenRelativePathParent`   | yes               |
+| `dependencyManagement` inherited from an external parent                           | no                |
+| An import-scoped entry                                                             | kept as an import |
+| Parent, build, plugin management, properties, dependencies, repositories, profiles | no                |
+
+The local parent chain is the publication boundary: a local parent should manage only what the BOM publishes. A kept import still brings its own management to an importer. A removed parent is not promoted back by `flattenRelativePathParent`, and a `pomElements` entry that changes the handling of one of these elements fails the build.
+
+```xml
+<configuration>
+  <flattenMode>standaloneBom</flattenMode>
+</configuration>
+```
+
+As with "resolveCiFriendliesOnly", the flattened POM becomes the project's POM file without setting `updatePomFile`. Maven 3 installs and deploys that file; Maven 4 publishes the POMs it builds itself, so there the flattened BOM is generated but not necessarily the one installed. The [Standalone BOM example](examples/example-standalone-bom.html) shows the local parent, the BOM, the published POM and an importing consumer.

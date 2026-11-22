@@ -43,6 +43,7 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.model.Profile;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Test-Case for {@link FlattenMojo}.
@@ -549,5 +551,85 @@ class FlattenMojoTest {
         flattenMojo.execute();
 
         return readPom(flattenMojo.getFlattenedPomFile());
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom/pom.xml")
+    @MojoParameter(name = "flattenMode", value = "standaloneBom")
+    void standaloneBomWithoutCollapsePublishesOnlyItsOwnManagement(FlattenMojo flattenMojo) throws Exception {
+        Model flattened = flatten(flattenMojo);
+
+        assertThat(flattened.getParent()).isNull();
+        assertThat(flattened.getProperties()).isEmpty();
+        assertThat(flattened.getBuild()).isNull();
+        assertThat(flattened.getDependencies()).isEmpty();
+        assertThat(flattened.getRepositories()).isEmpty();
+        assertThat(flattened.getProfiles()).isEmpty();
+        assertThat(flattened.getDependencyManagement().getDependencies())
+                .extracting(Dependency::getArtifactId, Dependency::getVersion)
+                .containsExactly(tuple("managed-by-the-bom", "1.2.3.4"));
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom/pom.xml")
+    @MojoParameter(name = "flattenMode", value = "standaloneBom")
+    @MojoParameter(name = "flattenRelativePathParent", value = "true")
+    void standaloneBomPublishesTheCollapsedLocalParentsManagementAndNothingElse(FlattenMojo flattenMojo)
+            throws Exception {
+        Model flattened = flatten(flattenMojo);
+
+        assertThat(flattened.getParent()).isNull();
+        assertThat(flattened.getProperties()).isEmpty();
+        assertThat(flattened.getBuild()).isNull();
+        assertThat(flattened.getDependencies()).isEmpty();
+        assertThat(flattened.getRepositories()).isEmpty();
+        assertThat(flattened.getProfiles()).isEmpty();
+        assertThat(flattened.getDependencyManagement().getDependencies())
+                .extracting(Dependency::getArtifactId, Dependency::getVersion)
+                .containsExactlyInAnyOrder(
+                        tuple("managed-by-the-bom", "1.2.3.4"), tuple("managed-by-the-local-parent", "5.6.7"));
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom/pom.xml")
+    @MojoParameter(name = "flattenMode", value = "standaloneBom")
+    void standaloneBomInstallsItsFlattenedPomForPomPackaging(FlattenMojo flattenMojo) {
+        assertThat(flattenMojo.isUpdatePomFile()).isTrue();
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom-jar/pom.xml")
+    @MojoParameter(name = "flattenMode", value = "standaloneBom")
+    void standaloneBomRejectsAnythingButPomPackaging(FlattenMojo flattenMojo) {
+        assertThatThrownBy(flattenMojo::execute)
+                .isInstanceOf(MojoFailureException.class)
+                .hasMessageContaining("needs pom packaging");
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom-conflicting-pom-elements/pom.xml")
+    void standaloneBomRejectsPomElementsThatContradictIt(FlattenMojo flattenMojo) {
+        assertThatThrownBy(flattenMojo::execute)
+                .isInstanceOf(MojoFailureException.class)
+                .hasMessageContaining("parent=keep (standaloneBom: remove)");
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-standalone-bom-compatible-pom-elements/pom.xml")
+    void standaloneBomAcceptsPomElementsThatAgreeOrAddElements(FlattenMojo flattenMojo) throws Exception {
+        Model flattened = flatten(flattenMojo);
+
+        assertThat(flattened.getParent()).isNull();
+        assertThat(flattened.getDescription()).isNull();
+    }
+
+    @Test
+    @InjectMojo(
+            goal = "flatten",
+            pom = "src/test/resources/flatten-standalone-bom-plugin-management-pom-elements/pom.xml")
+    void standaloneBomRejectsPluginManagementThatWouldRecreateTheBuild(FlattenMojo flattenMojo) {
+        assertThatThrownBy(flattenMojo::execute)
+                .isInstanceOf(MojoFailureException.class)
+                .hasMessageContaining("pluginManagement=keep (standaloneBom: remove)");
     }
 }

@@ -21,6 +21,8 @@ thin release-line leaf                    Maven invocation
 The source hierarchy and reactor do not change. Only each published child POM is collapsed.
 ```
 
+A BOM that inherits a local parent only for its build publishes differently: see [Standalone BOM](example-standalone-bom.html).
+
 Three framework lines across two JDKs
 -------------------------------------
 

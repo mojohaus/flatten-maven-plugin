@@ -33,3 +33,7 @@ assert '' == child.parent.relativePath.text()
 def ciFriendly = new XmlSlurper().parse(new File(basedir, 'ci-friendly-child/target/.flattened-pom.xml'))
 assert 'managed-by-the-local-parent' == ciFriendly.dependencyManagement.dependencies.dependency.artifactId.text()
 assert '3' == ciFriendly.properties.'it.managed.version'.text()
+
+def bom = new XmlSlurper().parse(new File(basedir, 'bom/target/.flattened-pom.xml'))
+def managed = bom.dependencyManagement.dependencies.dependency.find { it.artifactId.text() == 'managed-by-the-local-parent' }
+assert '3' == managed.version.text()

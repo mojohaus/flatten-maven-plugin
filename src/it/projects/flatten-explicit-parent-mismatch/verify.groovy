@@ -28,7 +28,6 @@ def buildLog = new File(basedir, 'build.log').text
 def mismatchWarnings = buildLog.readLines().findAll {
     it.contains('[WARNING] The POM at ')
 }
-assert mismatchWarnings.size() == 1
-assert mismatchWarnings[0].contains('explicit-child')
-assert mismatchWarnings[0].contains('org.codehaus.mojo.flatten.its:unrelated-aggregator:1')
-assert mismatchWarnings[0].contains('expected parent org.codehaus.mojo.flatten.its:parent-depMngt:2')
+// Maven already warns that relativePath points at another POM; flatten keeps the parent and logs at debug level.
+assert mismatchWarnings.isEmpty()
+assert buildLog.contains("'parent.relativePath' of POM org.codehaus.mojo.flatten.its:explicit-mismatch-child:1")

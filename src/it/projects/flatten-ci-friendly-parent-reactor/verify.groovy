@@ -18,10 +18,14 @@
  */
 import groovy.xml.XmlSlurper
 
-def root = new XmlSlurper().parse(new File(basedir, 'target/.flattened-pom.xml'))
-assert 'parent-depMngt' == root.parent.artifactId.text()
-assert '2' == root.parent.version.text()
-assert !new File(basedir, 'child/target/.flattened-pom.xml').exists()
+File flattenedPom = new File(basedir, 'child/target/.flattened-pom.xml')
+assert flattenedPom.exists()
+def rawParent = new XmlSlurper().parse(new File(basedir, 'pom.xml'))
+def rawChild = new XmlSlurper().parse(new File(basedir, 'child/pom.xml'))
+assert '${revision}' == rawParent.version.text()
+assert '${revision}' == rawChild.parent.version.text()
 
-def log = new File(basedir, 'build.log').text
-assert log.contains('Unresolved published parent version for org.codehaus.mojo.flatten.its:parent-depMngt: ${it.parent.version}')
+def project = new XmlSlurper().parse(flattenedPom)
+assert project.parent.isEmpty()
+assert '1.2.3.4' == project.version.text()
+assert 'from-local-parent' == project.properties.'inherited.parent.property'.text()

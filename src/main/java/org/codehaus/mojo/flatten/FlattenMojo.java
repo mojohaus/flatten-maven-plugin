@@ -70,14 +70,16 @@ import org.apache.maven.model.Profile;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
 import org.apache.maven.model.building.DefaultModelBuildingRequest;
+import org.apache.maven.model.building.FileModelSource;
 import org.apache.maven.model.building.ModelBuildingException;
 import org.apache.maven.model.building.ModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuildingResult;
+import org.apache.maven.model.building.ModelProcessor;
 import org.apache.maven.model.inheritance.InheritanceAssembler;
 import org.apache.maven.model.interpolation.ModelInterpolator;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
 import org.apache.maven.model.io.xpp3.MavenXpp3Writer;
-import org.apache.maven.model.profile.DefaultProfileActivationContext;
+import org.apache.maven.model.merge.MavenModelMerger;
 import org.apache.maven.model.profile.ProfileInjector;
 import org.apache.maven.model.profile.ProfileSelector;
 import org.apache.maven.plugin.MojoExecution;
@@ -100,7 +102,6 @@ import org.codehaus.plexus.interpolation.PrefixedObjectValueSource;
 import org.codehaus.plexus.interpolation.PropertiesBasedValueSource;
 import org.codehaus.plexus.interpolation.RegexBasedInterpolator;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
-import org.codehaus.plexus.util.xml.Xpp3DomBuilder;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositoryException;
@@ -335,8 +336,8 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * If the retained parent's version still contains an expression, its groupId and artifactId are compared with
      * the parents in Maven's original and effective project models. When both match, the already resolved reactor
      * parent version is used. This supports parent versions supplied by core extensions without copying their
-     * properties into the published POM. A different external parent promoted from a collapsed local chain is not
-     * replaced. Any retained parent whose version is missing or still contains an expression causes the goal to fail.
+     * properties into the published POM. A different external parent promoted from a collapsed local chain takes its
+     * version from the local parent's own effective model instead. Any retained parent whose version is missing or still contains an expression causes the goal to fail.
      * <p>
      * Enable this for build-only parent POMs that must not appear in installed or deployed child POMs. An absent parent,
      * an empty {@code relativePath}, a missing POM, or mismatched coordinates terminates the local chain. This allows
@@ -349,11 +350,12 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * invocation before reactor collection. The leaf may repeat the value as source metadata; it is not relied on to
      * rebuild its parent's model. The plugin preserves the invocation's selection in the flattened child POM.
      * <p>
-     * Active profiles in local parents are injected before inheritance and their profile definitions are not copied.
-     * Otherwise only raw local parent models are inherited. Settings properties, super-POM defaults, and model-builder
+     * Profiles of local parents are copied into the flattened POM, merged by id into the child's own profiles, so
+     * their activation is evaluated in each consumer's build. Otherwise only raw local parent models are inherited. Settings properties, super-POM defaults, and model-builder
      * expansion of imported BOMs are therefore not copied into the source model merely because a local parent is
      * collapsed. After a local parent is collapsed, the {@code flattenRelativePathParent} setting is removed from
-     * the flattened POM. A project with no matching local parent retains its setting for its own consumers.
+     * a flattened artifact POM; a flattened parent POM ({@code pom} packaging) keeps it, so its consumers collapse
+     * their own local parents. A project with no matching local parent retains its setting for its own consumers.
      * <p>
      * Enabling this parameter rebuilds the flattened POM in full. In combination with
      * {@link FlattenMode#resolveCiFriendliesOnly} it replaces the otherwise non-destructive interpolation-only
@@ -529,6 +531,9 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private ModelBuilderThreadSafetyWorkaround modelBuilderThreadSafetyWorkaround;
 
     @Inject
+    private ModelProcessor modelProcessor;
+
+    @Inject
     private RuntimeInformation runtimeInformation;
 
     @Inject
@@ -539,9 +544,6 @@ public class FlattenMojo extends AbstractFlattenMojo {
 
     @Inject
     private ProfileSelector profileSelector;
-
-    @Inject
-    private ProfileInjector profileInjector;
 
     /**
      * The constructor.
@@ -815,7 +817,8 @@ public class FlattenMojo extends AbstractFlattenMojo {
             validatePublishedParentVersion(flattenedPom.getParent());
         }
         dropCoordinatesInheritedFromParent(flattenedPom);
-        if (this.localParentCollapsed) {
+        // A published parent passes the setting on as policy for its consumers' own local parents.
+        if (this.localParentCollapsed && !"pom".equals(flattenedPom.getPackaging())) {
             removeFlattenRelativePathParentConfiguration(flattenedPom);
         }
         warnAboutLostParentProfiles(descriptor, flattenedPom);
@@ -910,7 +913,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
                 && Objects.equals(left.getArtifactId(), right.getArtifactId());
     }
 
-    private static void validatePublishedParentVersion(Parent parent) throws MojoExecutionException {
+    static void validatePublishedParentVersion(Parent parent) throws MojoExecutionException {
         if (parent != null
                 && (parent.getVersion() == null || parent.getVersion().contains("${"))) {
             throw new MojoExecutionException("Unresolved published parent version for " + parent.getGroupId() + ":"
@@ -1021,54 +1024,64 @@ public class FlattenMojo extends AbstractFlattenMojo {
             return child;
         }
 
-        Model localParent = createOriginalPom(parentPath);
-        if (!hasMatchingCoordinates(parentReference, localParent)) {
+        Model localParent = createLocalParentPom(parentPath);
+        Model resolvedLocalParent = localParent;
+        // The local parent's effective model is built at most once per edge and reused below.
+        Model effectiveLocalParent = null;
+        if (!hasMatchingCoordinates(parentReference, localParent)
+                && hasMatchingGroupAndArtifact(parentReference, localParent)
+                && hasVersionExpression(getVersion(localParent))) {
+            try {
+                effectiveLocalParent = createEffectivePom(createModelBuildingRequest(parentPath.toFile()));
+                resolvedLocalParent = effectiveLocalParent;
+            } catch (MojoExecutionException e) {
+                getLog().debug("Could not resolve local parent coordinates from its effective model", e);
+            }
+        }
+        if (!hasMatchingCoordinates(parentReference, resolvedLocalParent)) {
             String message = "The POM at " + parentPath + " referenced by " + pomPath
                     + " has coordinates " + getGroupId(localParent) + ":"
                     + localParent.getArtifactId() + ":" + getVersion(localParent) + ", which do not match the "
                     + "expected parent " + parentReference.getGroupId() + ":" + parentReference.getArtifactId()
                     + ":" + parentReference.getVersion() + "; the flattened POM keeps that parent reference.";
-            if (hasExplicitRelativePath(pomPath)) {
-                getLog().warn(message);
-            } else {
-                getLog().debug(message);
-            }
+            getLog().debug(message);
             return child;
         }
 
-        validateIndependentLocalParent(parentPath);
+        if (effectiveLocalParent == null) {
+            effectiveLocalParent = buildIndependentLocalParent(parentPath);
+        }
 
-        ModelBuildingRequest parentRequest = createModelBuildingRequest(parentPath.toFile());
-        injectActiveProfiles(localParent, parentPath, parentRequest);
         Model collapsedParent = collapseRelativePathParent(localParent, parentPath, visitedParents);
 
         LoggingModelProblemCollector problems = new LoggingModelProblemCollector(getLog());
         this.modelInheritanceAssembler.assembleModelInheritance(
                 child, collapsedParent, createModelBuildingRequest(pomPath.toFile()), problems);
+        inheritProfiles(child, collapsedParent);
 
         Parent promotedParent = collapsedParent.getParent();
         if (promotedParent == null) {
             child.setParent(null);
         } else {
             promotedParent = promotedParent.clone();
+            if (hasVersionExpression(promotedParent.getVersion())) {
+                Parent resolvedParent = effectiveLocalParent.getParent();
+                if (resolvedParent != null
+                        && resolvedParent.getVersion() != null
+                        && sameParent(promotedParent, resolvedParent)
+                        && !hasVersionExpression(resolvedParent.getVersion())) {
+                    promotedParent.setVersion(resolvedParent.getVersion());
+                }
+            }
             promotedParent.setRelativePath("");
             child.setParent(promotedParent);
         }
         return child;
     }
 
-    private boolean hasExplicitRelativePath(Path pomPath) throws MojoExecutionException {
-        try (InputStream input = Files.newInputStream(pomPath)) {
-            Xpp3Dom parent = Xpp3DomBuilder.build(input, null).getChild("parent");
-            return parent != null && parent.getChild("relativePath") != null;
-        } catch (IOException | XmlPullParserException e) {
-            throw new MojoExecutionException("Error reading parent relativePath in " + pomPath, e);
-        }
-    }
-
-    private void validateIndependentLocalParent(Path parentPath) throws MojoExecutionException {
+    private Model buildIndependentLocalParent(Path parentPath) throws MojoExecutionException {
         try {
-            createEffectivePom(createModelBuildingRequest(parentPath.toFile()));
+            return createEffectivePom(createModelBuildingRequest(parentPath.toFile()));
         } catch (MojoExecutionException e) {
             throw new MojoExecutionException(
                     "Local parent " + parentPath
@@ -1079,26 +1092,57 @@ public class FlattenMojo extends AbstractFlattenMojo {
         }
     }
 
-    private void injectActiveProfiles(Model model, Path pomPath, ModelBuildingRequest request) {
-        DefaultProfileActivationContext context = new DefaultProfileActivationContext();
-        context.setActiveProfileIds(request.getActiveProfileIds());
-        context.setInactiveProfileIds(request.getInactiveProfileIds());
-        context.setSystemProperties(request.getSystemProperties());
-        context.setUserProperties(request.getUserProperties());
-        context.setProjectDirectory(pomPath.toAbsolutePath().getParent().toFile());
-
-        LoggingModelProblemCollector problems = new LoggingModelProblemCollector(getLog());
-        List<Profile> activeProfiles = this.profileSelector.getActiveProfiles(model.getProfiles(), context, problems);
-        for (Profile profile : activeProfiles) {
-            this.profileInjector.injectProfile(model, profile, request, problems);
+    /**
+     * Copies the collapsed parent's profiles into the child, so consumers evaluate their activation in their own build
+     * as they would for an inherited parent. Parent profiles come first so the child's own profiles stay dominant; a
+     * parent profile whose id the child also declares is merged into the child's profile, child dominant. Modules are
+     * dropped because Maven never inherits them.
+     */
+    private void inheritProfiles(Model child, Model parent) {
+        if (parent.getProfiles().isEmpty()) {
+            return;
         }
-        model.setProfiles(Collections.emptyList());
+        Map<String, Profile> childProfiles = new LinkedHashMap<>();
+        for (Profile profile : child.getProfiles()) {
+            childProfiles.put(profile.getId(), profile);
+        }
+        List<Profile> profiles = new ArrayList<>();
+        for (Profile parentProfile : parent.getProfiles()) {
+            Profile inherited = parentProfile.clone();
+            inherited.setModules(new ArrayList<>());
+            Profile childProfile = childProfiles.get(inherited.getId());
+            if (childProfile == null) {
+                profiles.add(inherited);
+            } else {
+                PROFILE_MERGER.merge(childProfile, inherited);
+            }
+        }
+        profiles.addAll(child.getProfiles());
+        child.setProfiles(profiles);
+    }
+
+    private static final ProfileMerger PROFILE_MERGER = new ProfileMerger();
+
+    /** Exposes the protected profile merge of {@link MavenModelMerger}. */
+    private static final class ProfileMerger extends MavenModelMerger {
+        void merge(Profile target, Profile source) {
+            mergeProfile(target, source, false, new HashMap<>());
+        }
     }
 
     private boolean hasMatchingCoordinates(Parent reference, Model localParent) {
         return Objects.equals(reference.getGroupId(), getGroupId(localParent))
                 && Objects.equals(reference.getArtifactId(), localParent.getArtifactId())
                 && Objects.equals(reference.getVersion(), getVersion(localParent));
+    }
+
+    private boolean hasMatchingGroupAndArtifact(Parent reference, Model localParent) {
+        return Objects.equals(reference.getGroupId(), getGroupId(localParent))
+                && Objects.equals(reference.getArtifactId(), localParent.getArtifactId());
+    }
+
+    private boolean hasVersionExpression(String version) {
+        return version != null && version.contains("${");
     }
 
     private String getGroupId(Model model) {
@@ -1161,15 +1205,16 @@ public class FlattenMojo extends AbstractFlattenMojo {
     }
 
     /**
-     * Retain model-processor contributions without replacing the source-format-preserving path for
-     * ordinary POMs. The original model precedes inheritance and interpolation, so consumer-relative
-     * build paths and property expressions remain portable. The result is re-read from its XML so that
-     * runtime-only values (such as a {@link Path}) never reach the interpolator.
+     * Retain Maven 3 model-processor contributions without replacing the source-format-preserving path for ordinary
+     * POMs. Compare copies against the source model, using the existing CI-friendly interpolator for the expected
+     * model. When the source omits {@code relativePath}, only Maven 3's default {@code ../pom.xml} is normalized for
+     * comparison; an explicitly empty path stays distinct because it disables local parent lookup. Other changed
+     * paths remain processor contributions. An omitted groupId inherited from the parent is also normalized. The
+     * processed model returned for flattening is never normalized.
      * <p>
-     * Only Maven 3 is compared: Maven 4 normalises its original model itself (for example by adding the default
-     * parent {@code relativePath} or interpolating CI-friendly versions), so a difference is not evidence of a
-     * model-processor contribution. Under Maven 4 the source model is used and contributions made by Maven 4
-     * model transformers are not preserved.
+     * Maven 4 normalizes its original model itself (for example by adding the default parent {@code relativePath} or
+     * interpolating CI-friendly versions), so a difference is not evidence of a model-processor contribution. Under
+     * Maven 4 the source model is used and contributions made by Maven 4 model transformers are not preserved.
      */
     private Model getProcessedOriginalPom(File pomFile) throws MojoExecutionException {
         Model original = this.project.getOriginalModel();
@@ -1177,22 +1222,107 @@ public class FlattenMojo extends AbstractFlattenMojo {
             return null;
         }
         MavenXpp3Writer writer = new MavenXpp3Writer();
-        StringWriter processed = new StringWriter();
-        StringWriter source = new StringWriter();
         try {
-            writer.write(processed, original);
-            writer.write(source, createOriginalPom(pomFile.toPath()));
-            if (processed.toString().equals(source.toString())) {
+            Model sourcePom = createOriginalPom(pomFile.toPath());
+            Model processedPom = new MavenXpp3Reader().read(new StringReader(writeModel(writer, original)));
+            Model comparisonPom = processedPom.clone();
+            normalizeMavenDefaultsForComparison(comparisonPom, sourcePom);
+
+            if (hasSameContent(writer, comparisonPom, sourcePom)) {
                 return null;
             }
-            return new MavenXpp3Reader().read(new StringReader(processed.toString()));
+            // Only resolveCiFriendliesOnly has a format-preserving path; every other mode rebuilds the POM anyway.
+            if (flattenMode == FlattenMode.resolveCiFriendliesOnly) {
+                ModelBuildingRequest request = createModelBuildingRequest(pomFile);
+                Model interpolatedCoordinates = createInterpolatedPom(
+                        request, sourcePom.clone(), project.getModel().getProjectDirectory());
+                Model expectedPom = sourcePom.clone();
+                expectedPom.setVersion(interpolatedCoordinates.getVersion());
+                try {
+                    resolveParentVersionFromReactor(expectedPom);
+                } catch (MojoExecutionException e) {
+                    getLog().debug("Could not resolve parent version while comparing Maven's original model", e);
+                }
+                normalizeMavenDefaultsForComparison(expectedPom, sourcePom);
+                if (hasSameContent(writer, comparisonPom, expectedPom)) {
+                    return null;
+                }
+            }
+            return processedPom;
         } catch (IOException | XmlPullParserException e) {
             throw new MojoExecutionException("Error comparing the processed original model.", e);
         }
     }
 
+    static void normalizeMavenDefaultsForComparison(Model comparisonPom, Model sourcePom) {
+        Parent comparisonParent = comparisonPom.getParent();
+        Parent sourceParent = sourcePom.getParent();
+        // For comparison only, Maven 3's default represents an omitted source path. An explicit empty path is not
+        // a default: it tells Maven to resolve the parent from a repository rather than from the file system.
+        if (sourceParent != null
+                && comparisonParent != null
+                && sourceParent.getRelativePath() == null
+                && ("../pom.xml".equals(comparisonParent.getRelativePath())
+                        || comparisonParent.getRelativePath() == null)) {
+            comparisonParent.setRelativePath(null);
+        }
+        if (sourcePom.getGroupId() != null
+                && comparisonPom.getGroupId() == null
+                && sourceParent != null
+                && sourcePom.getGroupId().equals(sourceParent.getGroupId())) {
+            comparisonPom.setGroupId(sourcePom.getGroupId());
+        }
+    }
+
+    /**
+     * Properties have no defined order, and on some JDKs copying a model changes the order they are written in, so they
+     * are compared as maps. Everything else is compared as written.
+     */
+    private static boolean hasSameContent(MavenXpp3Writer writer, Model left, Model right) throws IOException {
+        Model leftCopy = left.clone();
+        Model rightCopy = right.clone();
+        return removeProperties(leftCopy).equals(removeProperties(rightCopy))
+                && writeModel(writer, leftCopy).equals(writeModel(writer, rightCopy));
+    }
+
+    private static List<Properties> removeProperties(Model model) {
+        List<Properties> removed = new ArrayList<>();
+        removed.add(model.getProperties());
+        model.setProperties(new Properties());
+        for (Profile profile : model.getProfiles()) {
+            removed.add(profile.getProperties());
+            profile.setProperties(new Properties());
+        }
+        return removed;
+    }
+
+    private static String writeModel(MavenXpp3Writer writer, Model model) throws IOException {
+        StringWriter output = new StringWriter();
+        writer.write(output, model);
+        return output.toString();
+    }
+
     private boolean isMaven3() {
         return runtimeInformation.getMavenVersion().startsWith("3.");
+    }
+
+    /**
+     * Reads a local parent as Maven 3 does, through the active {@link ModelProcessor}, so that what an extension adds
+     * to the parent is inherited by the flattened POM, as {@link #getProcessedOriginalPom} retains it for the project
+     * itself. Under Maven 4 the source model is used, for the reasons given there.
+     */
+    private Model createLocalParentPom(Path pomFile) throws MojoExecutionException {
+        if (!isMaven3()) {
+            return createOriginalPom(pomFile);
+        }
+        Map<String, Object> options = new HashMap<>();
+        options.put(ModelProcessor.IS_STRICT, Boolean.TRUE);
+        options.put(ModelProcessor.SOURCE, new FileModelSource(pomFile.toFile()));
+        try (InputStream input = Files.newInputStream(pomFile)) {
+            return modelProcessor.read(input, options);
+        } catch (IOException e) {
+            throw new MojoExecutionException("Error reading local parent " + pomFile, e);
+        }
     }
 
     private Model createOriginalPom(Path pomFile) throws MojoExecutionException {

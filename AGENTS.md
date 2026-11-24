@@ -61,6 +61,11 @@ change and an unrelated element that should survive.
 - The forked builds get `JAVA_TOOL_OPTIONS=-XX:TieredStopAtLevel=1 -XX:+UseSerialGC`, so every JVM
   prints a `Picked up JAVA_TOOL_OPTIONS` line on stderr.
 
+- The forked builds run with a private `user.home` under `target/invoker-home`, so a user-wide
+  `~/.m2/extensions.xml` never loads into them. A test that needs a model processor loads the
+  test-only one with `-Dmaven.ext.class.path=${project.build.directory}/test-classes` in
+  `invoker.goals` and restricts itself to Maven 3, as `flatten-promoted-parent-property` does.
+
 - Write `verify.groovy` as `assert` statements. Invoker fails a script whose last expression is
   anything other than `true` or `null`, so a trailing `list.each { }` fails the test; use a `for`
   loop.

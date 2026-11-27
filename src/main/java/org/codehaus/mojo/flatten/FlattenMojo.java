@@ -370,6 +370,18 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private boolean localParentCollapsed;
 
     /**
+     * Enable with <code>flattenMode</code> set to <code>standaloneBom</code>. Keeps imported BOMs and managed entries
+     * whose groupId and artifactId match a project in the full reactor, regardless of <code>-pl</code>. A project
+     * with either the <code>maven.install.skip</code> or <code>maven.deploy.skip</code> property set to
+     * <code>true</code> is excluded from the match. Skip settings in the install or deploy plugin's configuration
+     * are ignored.
+     *
+     * @since 1.10.3
+     */
+    @Parameter(property = "flatten.reactorArtifactsOnly", defaultValue = "false")
+    private boolean reactorArtifactsOnly;
+
+    /**
      * Dictates whether dependency exclusions stanzas should be included in the flattened POM. By default exclusions
      * will be included in the flattened POM but if you wish to omit exclusions stanzas from being present then set
      * this configuration property to <code>true</code>.
@@ -573,6 +585,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
 
         if (this.flattenMode == FlattenMode.byPackaging) {
             this.flattenMode = FlattenMode.forPackaging(this.project.getPackaging());
+        }
+        if (this.reactorArtifactsOnly && this.flattenMode != FlattenMode.standaloneBom) {
+            throw new MojoFailureException("reactorArtifactsOnly applies to flattenMode standaloneBom only, but "
+                    + "flattenMode is " + this.flattenMode);
         }
         if (this.flattenMode == FlattenMode.standaloneBom && !"pom".equals(this.project.getPackaging())) {
             throw new MojoFailureException("flattenMode standaloneBom publishes a BOM and needs pom packaging, but "
@@ -828,6 +844,9 @@ public class FlattenMojo extends AbstractFlattenMojo {
             validatePublishedParentVersion(flattenedPom.getParent());
         }
         dropCoordinatesInheritedFromParent(flattenedPom);
+        if (this.reactorArtifactsOnly) {
+            keepReactorArtifacts(flattenedPom);
+        }
         // A published parent passes the setting on as policy for its consumers' own local parents.
         if (this.localParentCollapsed && !"pom".equals(flattenedPom.getPackaging())) {
             removeFlattenRelativePathParentConfiguration(flattenedPom);
@@ -959,6 +978,25 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private static boolean sameParent(Parent left, Parent right) {
         return Objects.equals(left.getGroupId(), right.getGroupId())
                 && Objects.equals(left.getArtifactId(), right.getArtifactId());
+    }
+
+    private void keepReactorArtifacts(Model flattenedPom) {
+        DependencyManagement management = flattenedPom.getDependencyManagement();
+        if (management == null) {
+            return;
+        }
+        List<MavenProject> reactor = this.session.getAllProjects();
+        if (reactor == null) {
+            reactor = this.session.getProjects();
+        }
+        Set<String> built = reactor.stream()
+                .filter(p -> !"true".equals(p.getProperties().getProperty("maven.install.skip"))
+                        && !"true".equals(p.getProperties().getProperty("maven.deploy.skip")))
+                .map(p -> p.getGroupId() + ":" + p.getArtifactId())
+                .collect(Collectors.toSet());
+        management.setDependencies(management.getDependencies().stream()
+                .filter(d -> "import".equals(d.getScope()) || built.contains(d.getGroupId() + ":" + d.getArtifactId()))
+                .collect(Collectors.toList()));
     }
 
     static void validatePublishedParentVersion(Parent parent) throws MojoExecutionException {

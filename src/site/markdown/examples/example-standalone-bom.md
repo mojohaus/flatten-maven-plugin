@@ -172,7 +172,9 @@ The consumer manages `library-core`, `library-extras` and `library-adapter` at `
 Without `flattenRelativePathParent`
 -----------------------------------
 
-With `flattenRelativePathParent=false`, no local parent is collapsed, and the published BOM carries only its own entry, `library-adapter`. Use that when the local parent manages more than the BOM should publish. The local parent chain is the publication boundary, so a local parent that a BOM collapses should manage only what the BOM publishes.
+With `flattenRelativePathParent=false`, the published BOM carries only its own entry, `library-adapter`. Use that when the local parent's entries should all stay out of the BOM.
+
+To keep some inherited entries, enable `flattenRelativePathParent` and set [`reactorArtifactsOnly`](../usage.html#Limit_BOM_management_to_reactor_artifacts). For example, if the full reactor contains `library-core` and `library-adapter`, with neither project setting a skip property, the BOM keeps both entries and drops `library-extras` if it is absent from the reactor. Running with `-pl` does not change which of those entries qualify. BOM imports are kept.
 
 The contract
 ------------

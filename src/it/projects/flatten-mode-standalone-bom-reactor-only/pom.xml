@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <!-- This reactor builds one of the two modules the shared local parent manages. -->
+  <groupId>org.codehaus.mojo.flatten.its</groupId>
+  <artifactId>reactor-only-aggregator</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+  <modules>
+    <module>built-module</module>
+    <module>unpublished-module</module>
+    <module>bom</module>
+  </modules>
+</project>

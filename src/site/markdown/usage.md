@@ -77,7 +77,7 @@ What is published:
 | An import-scoped entry                                                             | kept as an import |
 | Parent, build, plugin management, properties, dependencies, repositories, profiles | no                |
 
-The local parent chain is the publication boundary: a local parent should manage only what the BOM publishes. A kept import still brings its own management to an importer. A removed parent is not promoted back by `flattenRelativePathParent`, and a `pomElements` entry that changes the handling of one of these elements fails the build.
+By default, the local parent chain defines which inherited entries the BOM publishes. A kept import still brings its own management to an importer. `flattenRelativePathParent` collapses local parent management while leaving the parent reference absent. A `pomElements` entry that changes the handling of one of the elements above fails the build.
 
 ```xml
 <configuration>
@@ -86,3 +86,16 @@ The local parent chain is the publication boundary: a local parent should manage
 ```
 
 As with "resolveCiFriendliesOnly", the flattened POM becomes the project's POM file without setting `updatePomFile`. Maven 3 installs and deploys that file; Maven 4 publishes the POMs it builds itself, so there the flattened BOM is generated but not necessarily the one installed. The [Standalone BOM example](examples/example-standalone-bom.html) shows the local parent, the BOM, the published POM and an importing consumer.
+
+Limit BOM management to reactor artifacts
+-----------------------------------------
+
+Set `reactorArtifactsOnly` with `standaloneBom` when release lines share a parent that manages different sets of modules. The filter keeps BOM imports and managed entries whose groupId and artifactId match a project in the full reactor, including projects omitted by `-pl`. It excludes projects with either `maven.install.skip` or `maven.deploy.skip` set to `true` in their project properties. Skip settings in the install or deploy plugin's configuration are ignored.
+
+```xml
+<configuration>
+  <flattenMode>standaloneBom</flattenMode>
+  <flattenRelativePathParent>true</flattenRelativePathParent>
+  <reactorArtifactsOnly>true</reactorArtifactsOnly>
+</configuration>
+```

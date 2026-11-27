@@ -74,7 +74,8 @@ public enum FlattenMode {
      * publication boundary. Management inherited from
      * an external parent is never published. Import-scoped entries stay imports, so an importer still receives what
      * they manage. The mode is a contract: <code>pomElements</code> that change the handling of these elements are
-     * rejected.
+     * rejected. <code>reactorArtifactsOnly</code> filters managed entries by full reactor membership and skip
+     * properties, while retaining imports.
      *
      * @since 1.10.3
      */

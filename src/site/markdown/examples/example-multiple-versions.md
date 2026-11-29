@@ -1,5 +1,3 @@
-title: Defining versions of multiple modules in a central place
-
 # Defining versions of multiple modules in a central place
 
 Various projects have a multi-module setup but typically want dependencies between modules of the same project to use the recent version. With flatten-maven-plugin you can define the versions in a single place.

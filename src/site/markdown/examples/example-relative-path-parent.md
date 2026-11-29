@@ -1,5 +1,3 @@
-title: Publishing release-specific POMs from local parent templates
-
 # Publishing release-specific POMs from local parent templates
 
 A local parent can be more than a place to share static configuration. It can be a build-time template whose dependencies, imported BOMs, plugins, compiler settings, and source roots have valid defaults. Thin leaf POMs record the values for their release line, while model-critical values that differ from the defaults are also supplied to the whole Maven invocation. Different lines can select different Java and library generations while the common configuration remains in one place. Set `flattenRelativePathParent` to bake each selection into its installed or deployed POM.

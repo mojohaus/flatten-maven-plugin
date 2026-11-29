@@ -1,5 +1,3 @@
-title: Choosing the elements of the flattened POM
-
 # Choosing the elements of the flattened POM
 
 The parameter `flattenMode` selects a predefined set of POM elements for the flattened POM. The parameter `pomElements` overrides the handling of single elements on top of it, so you can start from the mode that is closest to your needs and adjust it.

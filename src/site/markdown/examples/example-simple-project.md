@@ -1,5 +1,3 @@
-title: Using flatten-maven-plugin in a simple project
-
 # Using flatten-maven-plugin in a simple project
 
 Actually flatten-maven-plugin is designed for (large) multi-module-projects it can also be used for simple projects.

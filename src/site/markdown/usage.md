@@ -1,5 +1,3 @@
-title: Usage
-
 # Usage
 
 Simply add the plugin to the build section of your top-level POM as following.

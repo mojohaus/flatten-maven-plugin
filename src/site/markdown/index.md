@@ -1,5 +1,3 @@
-title: Flatten Maven Plugin
-
 # Flatten Maven Plugin
 
 The Flatten Maven Plugin generates a flattened version of the pom.xml that Maven installs and deploys instead of the original. The flattened POM has the following characteristics:

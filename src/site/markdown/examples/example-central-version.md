@@ -1,5 +1,3 @@
-title: Defining a central version for multi-module projects
-
 # Defining a central version in multi-module projects
 
 Various projects have a multi-module setup while they release all modules under the same version. With flatten-maven-plugin you can define this central version in a single place.

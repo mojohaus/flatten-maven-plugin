@@ -6,7 +6,7 @@ updates:
       - "src/it/**"
       - "src/test/resources/**"
     schedule:
-      interval: "monthly"
+      interval: "daily"
     groups:
       maven:
         patterns: ["*"]
@@ -42,7 +42,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "daily"
     groups:
       github-actions:
         patterns: ["*"]

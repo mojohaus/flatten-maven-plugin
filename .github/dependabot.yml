@@ -15,8 +15,6 @@ updates:
       # Stay on the Maven 3.9.x line; 3.10 is not the plugin baseline yet
       - dependency-name: "org.apache.maven:maven-artifact"
         versions: [">= 3.10.0"]
-      - dependency-name: "org.apache.maven:maven-compat"
-        versions: [">= 3.10.0"]
       - dependency-name: "org.apache.maven:maven-core"
         versions: [">= 3.10.0"]
       - dependency-name: "org.apache.maven:maven-model"

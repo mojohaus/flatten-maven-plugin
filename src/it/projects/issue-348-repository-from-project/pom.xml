@@ -11,18 +11,18 @@
 
   <repositories>
     <repository>
-      <id>repository.spring.milestone</id>
-      <name>Spring Milestone Repository</name>
-      <url>https://repo.spring.io/milestone</url>
+      <id>project-repository</id>
+      <!-- the mock repository, which settings-no-mirror.xml does not use -->
+      <url>@repository.proxy.url@</url>
     </repository>
   </repositories>
 
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-dependencies</artifactId>
-        <version>3.0.0-RC2</version>
+        <groupId>org.codehaus.mojo.flatten.its</groupId>
+        <artifactId>issue-348-bom</artifactId>
+        <version>1.0</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -31,8 +31,8 @@
 
   <dependencies>
     <dependency>
-      <groupId>org.springframework</groupId>
-      <artifactId>spring-core</artifactId>
+      <groupId>org.codehaus.mojo.flatten.its</groupId>
+      <artifactId>dep</artifactId>
     </dependency>
   </dependencies>
 

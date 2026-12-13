@@ -1,0 +1,24 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.codehaus.mojo.flatten.its</groupId>
+    <artifactId>system-scope-dep-inherited</artifactId>
+    <version>0.1-SNAPSHOT</version>
+  </parent>
+  <artifactId>child</artifactId>
+
+  <!-- the inherited dependency keeps its own systemPath; this managed one does not apply -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.oracle.java</groupId>
+        <artifactId>tools</artifactId>
+        <version>8.0</version>
+        <scope>system</scope>
+        <systemPath>${env.JAVA_HOME}/lib/tools.jar</systemPath>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

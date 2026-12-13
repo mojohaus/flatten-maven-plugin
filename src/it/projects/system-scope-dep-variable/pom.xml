@@ -11,15 +11,39 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.source>1.7</maven.compiler.source>
     <maven.compiler.target>1.7</maven.compiler.target>
+    <jdk.lib.dir>${java.home}/../lib</jdk.lib.dir>
   </properties>
 
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.oracle.java</groupId>
+        <artifactId>tools-managed</artifactId>
+        <version>8.0</version>
+        <scope>system</scope>
+        <systemPath>${java.home}/../lib/tools.jar</systemPath>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
+    <dependency>
+      <groupId>com.oracle.java</groupId>
+      <artifactId>tools-managed</artifactId>
+    </dependency>
     <dependency>
       <groupId>com.oracle.java</groupId>
       <artifactId>tools</artifactId>
       <version>8.0</version>
       <scope>system</scope>
       <systemPath>${java.home}/../lib/tools.jar</systemPath>
+    </dependency>
+    <dependency>
+      <groupId>com.oracle.java</groupId>
+      <artifactId>tools-from-property</artifactId>
+      <version>8.0</version>
+      <scope>system</scope>
+      <systemPath>${jdk.lib.dir}/tools.jar</systemPath>
     </dependency>
   </dependencies>
 

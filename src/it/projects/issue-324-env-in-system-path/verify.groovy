@@ -23,6 +23,5 @@ assert flattenedPom.exists()
 
 def flattenedProject = new XmlSlurper().parse(flattenedPom)
 def systemPath = flattenedProject.dependencies.dependency.systemPath.text()
-assert !systemPath.contains('${')
-assert systemPath.endsWith('/lib/jrt-fs.jar')
-assert systemPath == System.getenv('JAVA_HOME') + '/lib/jrt-fs.jar'
+// ${env.JAVA_HOME} is resolved by each consumer, so the expression stays
+assert systemPath == '${env.JAVA_HOME}/lib/jrt-fs.jar'

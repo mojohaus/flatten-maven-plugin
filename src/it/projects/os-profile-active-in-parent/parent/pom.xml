@@ -6,7 +6,26 @@
   <version>0.0.1-SNAPSHOT</version>
   <packaging>pom</packaging>
 
+  <properties>
+    <os.dep.version>1.1</os.dep.version>
+  </properties>
   <profiles>
+    <profile>
+      <!-- build-time driven: not copied, the consumer cannot evaluate this property -->
+      <id>by-property</id>
+      <activation>
+        <property>
+          <name>flatten.its.never.set</name>
+        </property>
+      </activation>
+      <dependencies>
+        <dependency>
+          <groupId>org.codehaus.mojo.flatten.its</groupId>
+          <artifactId>dep</artifactId>
+          <version>1.2</version>
+        </dependency>
+      </dependencies>
+    </profile>
     <profile>
       <id>os</id>
       <activation>
@@ -18,7 +37,7 @@
         <dependency>
           <groupId>org.codehaus.mojo.flatten.its</groupId>
           <artifactId>dep</artifactId>
-          <version>1.1</version>
+          <version>${os.dep.version}</version>
         </dependency>
       </dependencies>
     </profile>

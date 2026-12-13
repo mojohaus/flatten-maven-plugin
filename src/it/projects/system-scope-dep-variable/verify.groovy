@@ -3,4 +3,16 @@ import groovy.xml.XmlSlurper
 def flattened = new XmlSlurper().parse(new File(basedir, 'target/.flattened-pom.xml'))
 def tools = flattened.dependencies.dependency.find { it.artifactId.text() == 'tools' }
 assert tools.scope.text() == 'system'
-assert tools.systemPath.text().replace('\\', '/').endsWith('/lib/tools.jar')
+// ${java.home} is resolved by each consumer, so the expression stays
+assert tools.systemPath.text() == '${java.home}/../lib/tools.jar'
+
+// the same holds for a path that comes from dependencyManagement
+def managed = flattened.dependencies.dependency.find { it.artifactId.text() == 'tools-managed' }
+assert managed.scope.text() == 'system'
+assert managed.systemPath.text() == '${java.home}/../lib/tools.jar'
+
+// the flattened POM drops the properties, so a path built from one is resolved
+def fromProperty = flattened.dependencies.dependency.find { it.artifactId.text() == 'tools-from-property' }
+assert fromProperty.scope.text() == 'system'
+assert !fromProperty.systemPath.text().contains('${')
+assert fromProperty.systemPath.text().replace('\\', '/').endsWith('/lib/tools.jar')

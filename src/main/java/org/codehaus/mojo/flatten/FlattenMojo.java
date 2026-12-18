@@ -46,6 +46,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Queue;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -230,6 +231,8 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private static final int INITIAL_POM_WRITER_SIZE = 4096;
 
     private static final Pattern NEW_LINE_PATTERN = Pattern.compile("\\n|\\r\\n?");
+
+    private static final Pattern EXPRESSION_PATTERN = Pattern.compile("\\$\\{([^}]+)}");
 
     /**
      * The {@link Settings} used to get active profile properties.
@@ -1423,10 +1426,133 @@ public class FlattenMojo extends AbstractFlattenMojo {
         }
 
         Model effectivePom = buildingResult.getEffectiveModel();
+        restoreSystemPathExpressions(buildingResult, effectivePom);
 
         // remove Repositories from super POM (central)
         effectivePom.setRepositories(createFlattenedRepositories(effectivePom.getRepositories()));
         return effectivePom;
+    }
+
+    /**
+     * Puts the declared {@code systemPath} back into the system-scoped dependencies of the effective POM when it
+     * refers only to the environment of the machine that resolves it ({@code ${env.*}} or JVM system properties such
+     * as {@code ${java.home}}). Interpolating them would write the absolute paths of the build machine into the
+     * flattened POM; a consumer resolves the expressions on its own machine, as for any other deployed POM.
+     * Expressions that use model properties stay interpolated, as the flattened POM may not keep those properties.
+     *
+     * @param buildingResult the result holding the raw models of the lineage and their active profiles.
+     * @param effectivePom the effective POM to update.
+     */
+    private void restoreSystemPathExpressions(ModelBuildingResult buildingResult, Model effectivePom) {
+        Set<String> modelProperties = new HashSet<>();
+        for (String modelId : buildingResult.getModelIds()) {
+            Model rawModel = buildingResult.getRawModel(modelId);
+            if (rawModel != null) {
+                modelProperties.addAll(rawModel.getProperties().stringPropertyNames());
+            }
+            for (Profile profile : buildingResult.getActivePomProfiles(modelId)) {
+                modelProperties.addAll(profile.getProperties().stringPropertyNames());
+            }
+        }
+        restoreSystemPathExpressions(buildingResult, effectivePom.getDependencies(), false, modelProperties);
+        if (effectivePom.getDependencyManagement() != null) {
+            restoreSystemPathExpressions(
+                    buildingResult, effectivePom.getDependencyManagement().getDependencies(), true, modelProperties);
+        }
+    }
+
+    private void restoreSystemPathExpressions(
+            ModelBuildingResult buildingResult,
+            List<Dependency> dependencies,
+            boolean managed,
+            Set<String> modelProperties) {
+        for (Dependency dependency : dependencies) {
+            if (dependency.getSystemPath() == null) {
+                continue;
+            }
+            String declared = findDeclaredSystemPath(buildingResult, dependency, managed);
+            if (declared != null && refersOnlyToEnvironment(declared, modelProperties)) {
+                dependency.setSystemPath(declared);
+            }
+        }
+    }
+
+    /**
+     * Looks up the {@code systemPath} a dependency was declared with, in the order Maven fills it in: first the
+     * {@code dependencies} from the project to its farthest parent (only the project's own with
+     * {@link FlattenDependencyMode#direct}), then the {@code dependencyManagement} along the same lineage, each model
+     * before its active profiles. Profile {@code dependencies} are not merged into the effective POM, so they are not
+     * searched.
+     */
+    private String findDeclaredSystemPath(ModelBuildingResult buildingResult, Dependency dependency, boolean managed) {
+        List<String> modelIds = buildingResult.getModelIds();
+        if (!managed) {
+            List<String> inheriting =
+                    flattenDependencyMode == FlattenDependencyMode.direct ? modelIds.subList(0, 1) : modelIds;
+            for (String modelId : inheriting) {
+                Model rawModel = buildingResult.getRawModel(modelId);
+                String declared = rawModel == null ? null : findSystemPath(rawModel.getDependencies(), dependency);
+                if (declared != null) {
+                    return declared;
+                }
+            }
+        }
+        for (String modelId : modelIds) {
+            List<DependencyManagement> sections = new ArrayList<>();
+            Model rawModel = buildingResult.getRawModel(modelId);
+            if (rawModel != null) {
+                sections.add(rawModel.getDependencyManagement());
+            }
+            for (Profile profile : buildingResult.getActivePomProfiles(modelId)) {
+                sections.add(profile.getDependencyManagement());
+            }
+            for (DependencyManagement section : sections) {
+                String declared = section == null ? null : findSystemPath(section.getDependencies(), dependency);
+                if (declared != null) {
+                    return declared;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String findSystemPath(List<Dependency> declarations, Dependency dependency) {
+        for (Dependency declared : declarations) {
+            if (declared.getSystemPath() != null && declares(declared, dependency)) {
+                return declared.getSystemPath();
+            }
+        }
+        return null;
+    }
+
+    private static boolean declares(Dependency declared, Dependency effective) {
+        return matches(declared.getArtifactId(), effective.getArtifactId())
+                && matches(declared.getGroupId(), effective.getGroupId())
+                && matches(declared.getType(), effective.getType())
+                && matches(declared.getClassifier(), effective.getClassifier());
+    }
+
+    private static boolean matches(String declared, String effective) {
+        return (declared != null && declared.contains("${")) || Objects.equals(declared, effective);
+    }
+
+    private boolean refersOnlyToEnvironment(String systemPath, Set<String> modelProperties) {
+        if (session == null) {
+            return false;
+        }
+        Matcher matcher = EXPRESSION_PATTERN.matcher(systemPath);
+        boolean found = false;
+        while (matcher.find()) {
+            found = true;
+            String name = matcher.group(1);
+            boolean environment = !modelProperties.contains(name)
+                    && !session.getUserProperties().containsKey(name)
+                    && (name.startsWith("env.") || session.getSystemProperties().containsKey(name));
+            if (!environment) {
+                return false;
+            }
+        }
+        return found;
     }
 
     /**

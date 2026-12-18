@@ -30,6 +30,11 @@ assert flattendPom.exists()
 
 def flattendProject = new XmlSlurper().parse(flattendPom)
 assert 0 == flattendProject.dependencies.size()
-println "TODO: fix #14 and uncomment the following asserts"
-// assert 'os' == flattendProject.profiles.profile.id.text()
-// assert 1 == flattendProject.profiles.profile.dependencies.size()
+// the parent's OS-activated profile is copied, with its dependency interpolated; the property-activated one is not
+assert 1 == flattendProject.profiles.profile.size()
+assert 'os' == flattendProject.profiles.profile.id.text()
+assert '!customOS' == flattendProject.profiles.profile.activation.os.family.text()
+assert 1 == flattendProject.profiles.profile.dependencies.dependency.size()
+assert 'dep' == flattendProject.profiles.profile.dependencies.dependency.artifactId.text()
+assert '1.1' == flattendProject.profiles.profile.dependencies.dependency.version.text()
+assert 0 == flattendProject.profiles.profile.repositories.size()

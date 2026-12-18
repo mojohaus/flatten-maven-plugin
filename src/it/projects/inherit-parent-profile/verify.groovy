@@ -31,7 +31,9 @@ assert flattendPom.exists()
 
 def flattendProject = new XmlSlurper().parse(flattendPom)
 assert 0 == flattendProject.dependencies.size()
-// https://github.com/mojohaus/flatten-maven-plugin/issues/14
-//assert 1 ==  flattendProject.profiles.size()
-//assert 2 ==  flattendProject.profiles.profile.size()
-//assert 'parentprofile' ==  flattendProject.profiles.profile[0].id.text()
+// https://github.com/mojohaus/flatten-maven-plugin/issues/14: the JDK profile of the parent from the repository is kept
+assert 1 == flattendProject.profiles.size()
+assert ['myprofile', 'parentprofile'] == flattendProject.profiles.profile.collect { it.id.text() }
+def parentProfile = flattendProject.profiles.profile.find { it.id.text() == 'parentprofile' }
+assert '1.3' == parentProfile.activation.jdk.text()
+assert 'dep' == parentProfile.dependencies.dependency.artifactId.text()

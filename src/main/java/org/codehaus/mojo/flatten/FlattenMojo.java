@@ -91,6 +91,10 @@ import org.codehaus.mojo.flatten.cifriendly.CiInterpolator;
 import org.codehaus.mojo.flatten.cifriendly.CiModelInterpolator;
 import org.codehaus.mojo.flatten.extendedinterpolation.ExtendedModelInterpolator;
 import org.codehaus.mojo.flatten.model.resolution.FlattenModelResolver;
+import org.codehaus.plexus.interpolation.InterpolationException;
+import org.codehaus.plexus.interpolation.PrefixedObjectValueSource;
+import org.codehaus.plexus.interpolation.PropertiesBasedValueSource;
+import org.codehaus.plexus.interpolation.RegexBasedInterpolator;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.codehaus.plexus.util.xml.Xpp3DomBuilder;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
@@ -163,7 +167,10 @@ import org.xml.sax.ext.DefaultHandler2;
  * <td>{@link Model#getProfiles() profiles}</td>
  * <td>resolved specially</td>
  * <td>only the {@link Activation} and the {@link Dependency dependencies} of a {@link Profile} are copied to the
- * flattened POM. If you set the parameter {@link #isEmbedBuildProfileDependencies() embedBuildProfileDependencies} to
+ * flattened POM. When the flattened POM drops the {@link Model#getParent() parent}, the profiles of the ancestors that
+ * are {@link Activation activated} by {@link Activation#getJdk() JDK} or {@link Activation#getOs() OS} are copied
+ * too, with their {@link Dependency dependencies} only, unless the flattened POM already keeps a nearer profile with the same id.
+ * If you set the parameter {@link #isEmbedBuildProfileDependencies() embedBuildProfileDependencies} to
  * <code>true</code> then only profiles {@link Activation activated} by {@link Activation#getJdk() JDK} or
  * {@link Activation#getOs() OS} will be added to the flattened POM while the other profiles are triggered by the
  * current build setup and if activated their impact on dependencies is embedded into the resulting flattened POM.</td>
@@ -1176,7 +1183,9 @@ public class FlattenMojo extends AbstractFlattenMojo {
             managedDependencies.addAll(effectivePom.getDependencyManagement().getDependencies());
         }
 
-        for (Profile profile : effectivePom.getProfiles()) {
+        List<Profile> profiles = new ArrayList<>(effectivePom.getProfiles());
+        profiles.addAll(createInheritedEnvironmentProfiles(effectivePom));
+        for (Profile profile : profiles) {
             if (!isEmbedBuildProfileDependencies() || !isBuildTimeDriven(profile.getActivation())) {
                 if (!isEmpty(profile.getDependencies()) || !isEmpty(profile.getRepositories())) {
                     List<Dependency> strippedDependencies = new ArrayList<>();
@@ -1230,6 +1239,116 @@ public class FlattenMojo extends AbstractFlattenMojo {
         List<Dependency> dependencies = createFlattenedDependencies(effectivePom);
         cleanPom.setDependencies(dependencies);
         return cleanPom;
+    }
+
+    /**
+     * Copies the {@link Profile profiles} of the ancestors that are activated by {@link Activation#getJdk() JDK} or
+     * {@link Activation#getOs() OS}, with their {@link Dependency dependencies} only. Maven evaluates such a profile
+     * in the environment of the consumer, but the effective POM only lists the profiles of the project itself, so
+     * without this copy they would be lost once the flattened POM no longer names the parent. Profiles of a kept parent
+     * still reach the consumer through that parent and are not copied.
+     *
+     * @param effectivePom the effective POM of the project, whose properties resolve the copied dependencies.
+     * @return the copied profiles, nearest ancestor first, skipping ids of nearer profiles the flattened POM keeps.
+     * @throws MojoExecutionException if a dependency of a copied profile cannot be interpolated.
+     */
+    private List<Profile> createInheritedEnvironmentProfiles(Model effectivePom) throws MojoExecutionException {
+        FlattenDescriptor descriptor = getFlattenDescriptor();
+        ElementHandling parentHandling = descriptor.getHandling(PomProperty.PARENT);
+        if (descriptor.getHandling(PomProperty.PROFILES) != ElementHandling.flatten
+                || (parentHandling != ElementHandling.flatten && parentHandling != ElementHandling.remove)) {
+            return Collections.emptyList();
+        }
+        // reserve the ids of the profiles the flattened POM keeps; two profiles with one id are invalid
+        Set<String> profileIds = new HashSet<>();
+        for (Profile profile : effectivePom.getProfiles()) {
+            boolean kept = (!isEmbedBuildProfileDependencies() || !isBuildTimeDriven(profile.getActivation()))
+                    && (hasNonTestDependency(profile) || !isEmpty(profile.getRepositories()));
+            if (kept) {
+                profileIds.add(profile.getId());
+            }
+        }
+        // the lookup order of Maven's model interpolation
+        RegexBasedInterpolator interpolator = new RegexBasedInterpolator();
+        File basedir = this.project.getBasedir();
+        if (basedir != null) {
+            Properties basedirProperties = new Properties();
+            basedirProperties.setProperty("basedir", basedir.getAbsolutePath());
+            basedirProperties.setProperty("project.basedir", basedir.getAbsolutePath());
+            interpolator.addValueSource(new PropertiesBasedValueSource(basedirProperties));
+        }
+        interpolator.addValueSource(
+                new PrefixedObjectValueSource(Arrays.asList("project.", "pom."), effectivePom, true));
+        interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getUserProperties()));
+        interpolator.addValueSource(new PropertiesBasedValueSource(effectivePom.getProperties()));
+        interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getSystemProperties()));
+
+        List<Profile> inherited = new ArrayList<>();
+        for (MavenProject ancestor = this.project.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            Model ancestorModel = ancestor.getOriginalModel();
+            if (ancestorModel == null) {
+                continue;
+            }
+            for (Profile profile : ancestorModel.getProfiles()) {
+                if (isBuildTimeDriven(profile.getActivation()) || !hasNonTestDependency(profile)) {
+                    continue;
+                }
+                if (!profileIds.add(profile.getId())) {
+                    getLog().warn("Profile " + profile.getId() + " of " + ancestor.getId()
+                            + " is not copied to the flattened POM: it keeps a nearer profile with that id.");
+                    continue;
+                }
+                Profile copy = new Profile();
+                copy.setId(profile.getId());
+                copy.setActivation(profile.getActivation().clone());
+                for (Dependency dependency : profile.getDependencies()) {
+                    copy.addDependency(interpolate(dependency.clone(), interpolator, profile.getId()));
+                }
+                inherited.add(copy);
+            }
+        }
+        return inherited;
+    }
+
+    /**
+     * @param profile a {@link Profile}.
+     * @return <code>true</code> if the profile keeps a dependency in the flattened POM, which drops test dependencies.
+     */
+    private static boolean hasNonTestDependency(Profile profile) {
+        for (Dependency dependency : profile.getDependencies()) {
+            if (!JavaScopes.TEST.equals(dependency.getScope())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Dependency interpolate(Dependency dependency, RegexBasedInterpolator interpolator, String profileId)
+            throws MojoExecutionException {
+        try {
+            dependency.setGroupId(interpolate(dependency.getGroupId(), interpolator));
+            dependency.setArtifactId(interpolate(dependency.getArtifactId(), interpolator));
+            dependency.setVersion(interpolate(dependency.getVersion(), interpolator));
+            dependency.setType(interpolate(dependency.getType(), interpolator));
+            dependency.setClassifier(interpolate(dependency.getClassifier(), interpolator));
+            dependency.setScope(interpolate(dependency.getScope(), interpolator));
+            dependency.setSystemPath(interpolate(dependency.getSystemPath(), interpolator));
+            dependency.setOptional(interpolate(dependency.getOptional(), interpolator));
+            for (Exclusion exclusion : dependency.getExclusions()) {
+                exclusion.setGroupId(interpolate(exclusion.getGroupId(), interpolator));
+                exclusion.setArtifactId(interpolate(exclusion.getArtifactId(), interpolator));
+            }
+        } catch (InterpolationException e) {
+            throw new MojoExecutionException(
+                    "Cannot interpolate dependency " + dependency.getManagementKey() + " of inherited profile "
+                            + profileId,
+                    e);
+        }
+        return dependency;
+    }
+
+    private static String interpolate(String value, RegexBasedInterpolator interpolator) throws InterpolationException {
+        return value == null ? null : interpolator.interpolate(value);
     }
 
     private Model getSourceModel(FlattenDescriptor descriptor, PomProperty<?> property, ModelsFactory modelsFactory)

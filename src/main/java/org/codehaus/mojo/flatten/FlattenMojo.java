@@ -94,6 +94,7 @@ import org.codehaus.mojo.flatten.extendedinterpolation.ExtendedModelInterpolator
 import org.codehaus.mojo.flatten.model.resolution.FlattenModelResolver;
 import org.codehaus.plexus.interpolation.InterpolationException;
 import org.codehaus.plexus.interpolation.Interpolator;
+import org.codehaus.plexus.interpolation.ObjectBasedValueSource;
 import org.codehaus.plexus.interpolation.PrefixedObjectValueSource;
 import org.codehaus.plexus.interpolation.PropertiesBasedValueSource;
 import org.codehaus.plexus.interpolation.RegexBasedInterpolator;
@@ -163,7 +164,9 @@ import org.xml.sax.ext.DefaultHandler2;
  * {@link Model#getDependencyManagement() dependencyManagement} is resolved to get fixed dependency attributes
  * (especially {@link Dependency#getVersion() version}). If {@link #isEmbedBuildProfileDependencies()
  * embedBuildProfileDependencies} is set to <code>true</code>, then also build-time driven {@link Profile}s will be
- * evaluated and may add {@link Dependency dependencies}. For further details see {@link Profile}s below.</td>
+ * evaluated and may add {@link Dependency dependencies}. For further details see {@link Profile}s below. A
+ * {@link Dependency#getSystemPath() systemPath} whose expressions are all environment variables or standard JVM
+ * properties, such as <code>${java.home}</code>, is kept as declared, so that each consumer resolves it.</td>
  * </tr>
  * <tr>
  * <td>{@link Model#getProfiles() profiles}</td>
@@ -238,6 +241,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private static final Pattern NEW_LINE_PATTERN = Pattern.compile("\\n|\\r\\n?");
 
     private static final Pattern EXPRESSION_PATTERN = Pattern.compile("\\$\\{([^}]+)}");
+
+    /** The names every consumer can resolve: environment variables and the properties each JVM defines. */
+    private static final Pattern ENVIRONMENT_NAME_PATTERN = Pattern.compile(
+            "env\\..+|java\\..+|os\\.(name|arch|version)|user\\.(name|home|dir)|(file|path)\\.separator");
 
     /**
      * The {@link Settings} used to get active profile properties.
@@ -1486,7 +1493,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
             interpolator.addValueSource(new PropertiesBasedValueSource(basedirProperties));
         }
         interpolator.addValueSource(
-                new PrefixedObjectValueSource(Arrays.asList("project.", "pom."), effectivePom, true));
+                new PrefixedObjectValueSource(Arrays.asList("project.", "pom."), effectivePom, false));
         if (this.session != null) {
             interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getUserProperties()));
         }
@@ -1494,6 +1501,7 @@ public class FlattenMojo extends AbstractFlattenMojo {
         if (this.session != null) {
             interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getSystemProperties()));
         }
+        interpolator.addValueSource(new ObjectBasedValueSource(effectivePom));
         return interpolator;
     }
 
@@ -1559,7 +1567,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private static String findSystemPath(
             List<Dependency> declarations, Dependency dependency, Interpolator interpolator) {
         for (Dependency declared : declarations) {
-            if (declared.getSystemPath() != null && declares(declared, dependency, interpolator)) {
+            // a nearer declaration without a path leaves it to dependencyManagement, so the value has to match too
+            if (declared.getSystemPath() != null
+                    && declares(declared, dependency, interpolator)
+                    && matches(declared.getSystemPath(), dependency.getSystemPath(), interpolator)) {
                 return declared.getSystemPath();
             }
         }
@@ -1594,9 +1605,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
         while (matcher.find()) {
             found = true;
             String name = matcher.group(1);
+            // not every system property: the consumer does not have those of the Maven launcher or MAVEN_OPTS
             boolean environment = !modelProperties.contains(name)
                     && !session.getUserProperties().containsKey(name)
-                    && (name.startsWith("env.") || session.getSystemProperties().containsKey(name));
+                    && ENVIRONMENT_NAME_PATTERN.matcher(name).matches();
             if (!environment) {
                 return false;
             }

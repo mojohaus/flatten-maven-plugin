@@ -46,6 +46,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -175,7 +176,9 @@ import org.xml.sax.ext.DefaultHandler2;
  * flattened POM. If you set the parameter {@link #isEmbedBuildProfileDependencies() embedBuildProfileDependencies} to
  * <code>true</code> then only profiles {@link Activation activated} by {@link Activation#getJdk() JDK} or
  * {@link Activation#getOs() OS} will be added to the flattened POM while the other profiles are triggered by the
- * current build setup and if activated their impact on dependencies is embedded into the resulting flattened POM.</td>
+ * current build setup and if activated their impact on dependencies is embedded into the resulting flattened POM.
+ * The profiles that a parent activates by JDK or OS are not copied. With the default handling of profiles and
+ * dependencies, the build logs a warning if consumers then miss dependencies.</td>
  * </tr>
  * <tr>
  * <td>{@link Model#getName() name}<br>
@@ -813,8 +816,63 @@ public class FlattenMojo extends AbstractFlattenMojo {
         if (this.localParentCollapsed) {
             removeFlattenRelativePathParentConfiguration(flattenedPom);
         }
+        warnAboutLostParentProfiles(descriptor, flattenedPom);
 
         return flattenedPom;
+    }
+
+    /**
+     * Logs a warning if consumers lose dependencies because the flattened POM has no parent: the profiles that a parent
+     * activates by JDK or OS are not copied. What such a profile gives a consumer depends on the properties, the
+     * dependency management and the other profiles of all parents, which a flattened POM does not have, so a copy could
+     * silently add a wrong dependency. An import of a BOM ignores its dependencies, so there is nothing to lose.
+     */
+    private void warnAboutLostParentProfiles(FlattenDescriptor descriptor, Model flattenedPom) {
+        if (flattenedPom.getParent() != null
+                || (this.flattenMode == FlattenMode.bom && "pom".equals(this.project.getPackaging()))
+                || descriptor.getHandling(PomProperty.PROFILES) != ElementHandling.flatten
+                || descriptor.getHandling(PomProperty.DEPENDENCIES) != ElementHandling.flatten
+                || (flattenDependencyMode != null && flattenDependencyMode != FlattenDependencyMode.inherited)) {
+            return;
+        }
+        Set<String> declaredProfiles =
+                flattenedPom.getProfiles().stream().map(Profile::getId).collect(Collectors.toSet());
+        Set<String> declaredDependencies = flattenedPom.getDependencies().stream()
+                .map(Dependency::getManagementKey)
+                .collect(Collectors.toSet());
+        Map<String, String> managedScopes = new HashMap<>();
+        if (this.project.getDependencyManagement() != null) {
+            for (Dependency managed : this.project.getDependencyManagement().getDependencies()) {
+                managedScopes.put(managed.getManagementKey(), managed.getScope());
+            }
+        }
+        Predicate<Dependency> isLost = dependency -> {
+            String key = dependency.getManagementKey();
+            String scope = dependency.getScope() == null ? managedScopes.get(key) : dependency.getScope();
+            return !"test".equals(scope)
+                    && !"provided".equals(scope)
+                    && !dependency.isOptional()
+                    && !declaredDependencies.contains(key);
+        };
+
+        for (MavenProject parent = this.project.getParent(); parent != null; parent = parent.getParent()) {
+            Model parentModel = parent.getOriginalModel();
+            if (parentModel == null) {
+                continue;
+            }
+            String lostProfiles = parentModel.getProfiles().stream()
+                    .filter(profile -> !isBuildTimeDriven(profile.getActivation()))
+                    .filter(profile -> !declaredProfiles.contains(profile.getId()))
+                    .filter(profile -> profile.getDependencies().stream().anyMatch(isLost))
+                    .map(Profile::getId)
+                    .collect(Collectors.joining(", "));
+            if (!lostProfiles.isEmpty()) {
+                getLog().warn("Consumers of the flattened POM do not get the dependencies of these JDK or OS profiles"
+                        + " of the parent " + parent.getGroupId() + ":" + parent.getArtifactId() + ": " + lostProfiles
+                        + ". If they need them, declare the profiles in this project or keep the parent in the"
+                        + " flattened POM.");
+            }
+        }
     }
 
     private void resolveParentVersionFromReactor(Model flattenedPom) throws MojoExecutionException {

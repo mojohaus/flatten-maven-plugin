@@ -8,7 +8,7 @@ The Flatten Maven Plugin generates a flattened version of the pom.xml that Maven
 - Its variables are resolved
 - Its parent relationship is resolved, flattened and removed
 - Its build time driven profiles **can** be evaluated so their impact gets embedded
-- JDK or OS driven profiles still remain allowing dynamic dependencies if needed
+- JDK or OS driven profiles still remain allowing dynamic dependencies if needed. Those of a parent are not copied: the build logs a warning, and you can declare them in the project or keep the parent in the flattened POM
 
 For a complete specification of how the flattened POM is built see [here](flatten-mojo.html). This allows the following possibilities and features:
 

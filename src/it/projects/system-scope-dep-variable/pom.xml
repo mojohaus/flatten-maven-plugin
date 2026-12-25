@@ -8,6 +8,7 @@
   <packaging>jar</packaging>
 
   <properties>
+    <first.artifact>a</first.artifact>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.source>1.7</maven.compiler.source>
     <maven.compiler.target>1.7</maven.compiler.target>
@@ -44,6 +45,20 @@
       <version>8.0</version>
       <scope>system</scope>
       <systemPath>${jdk.lib.dir}/tools.jar</systemPath>
+    </dependency>
+    <dependency>
+      <groupId>g</groupId>
+      <artifactId>${first.artifact}</artifactId>
+      <version>1</version>
+      <scope>system</scope>
+      <systemPath>${java.home}/lib/a.jar</systemPath>
+    </dependency>
+    <dependency>
+      <groupId>g</groupId>
+      <artifactId>b</artifactId>
+      <version>1</version>
+      <scope>system</scope>
+      <systemPath>${java.home}/lib/b.jar</systemPath>
     </dependency>
   </dependencies>
 

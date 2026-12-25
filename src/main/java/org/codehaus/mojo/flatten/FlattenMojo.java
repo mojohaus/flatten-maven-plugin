@@ -92,6 +92,11 @@ import org.codehaus.mojo.flatten.cifriendly.CiInterpolator;
 import org.codehaus.mojo.flatten.cifriendly.CiModelInterpolator;
 import org.codehaus.mojo.flatten.extendedinterpolation.ExtendedModelInterpolator;
 import org.codehaus.mojo.flatten.model.resolution.FlattenModelResolver;
+import org.codehaus.plexus.interpolation.InterpolationException;
+import org.codehaus.plexus.interpolation.Interpolator;
+import org.codehaus.plexus.interpolation.PrefixedObjectValueSource;
+import org.codehaus.plexus.interpolation.PropertiesBasedValueSource;
+import org.codehaus.plexus.interpolation.RegexBasedInterpolator;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.codehaus.plexus.util.xml.Xpp3DomBuilder;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
@@ -1454,23 +1459,55 @@ public class FlattenMojo extends AbstractFlattenMojo {
                 modelProperties.addAll(profile.getProperties().stringPropertyNames());
             }
         }
-        restoreSystemPathExpressions(buildingResult, effectivePom.getDependencies(), false, modelProperties);
+        Interpolator interpolator = createCoordinateInterpolator(effectivePom);
+        restoreSystemPathExpressions(
+                buildingResult, effectivePom.getDependencies(), false, modelProperties, interpolator);
         if (effectivePom.getDependencyManagement() != null) {
             restoreSystemPathExpressions(
-                    buildingResult, effectivePom.getDependencyManagement().getDependencies(), true, modelProperties);
+                    buildingResult,
+                    effectivePom.getDependencyManagement().getDependencies(),
+                    true,
+                    modelProperties,
+                    interpolator);
         }
+    }
+
+    /**
+     * Creates an interpolator for the coordinates of a declared dependency, with the lookup order of Maven's model
+     * interpolation.
+     */
+    private Interpolator createCoordinateInterpolator(Model effectivePom) {
+        RegexBasedInterpolator interpolator = new RegexBasedInterpolator();
+        File basedir = this.project.getBasedir();
+        if (basedir != null) {
+            Properties basedirProperties = new Properties();
+            basedirProperties.setProperty("basedir", basedir.getAbsolutePath());
+            basedirProperties.setProperty("project.basedir", basedir.getAbsolutePath());
+            interpolator.addValueSource(new PropertiesBasedValueSource(basedirProperties));
+        }
+        interpolator.addValueSource(
+                new PrefixedObjectValueSource(Arrays.asList("project.", "pom."), effectivePom, true));
+        if (this.session != null) {
+            interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getUserProperties()));
+        }
+        interpolator.addValueSource(new PropertiesBasedValueSource(effectivePom.getProperties()));
+        if (this.session != null) {
+            interpolator.addValueSource(new PropertiesBasedValueSource(this.session.getSystemProperties()));
+        }
+        return interpolator;
     }
 
     private void restoreSystemPathExpressions(
             ModelBuildingResult buildingResult,
             List<Dependency> dependencies,
             boolean managed,
-            Set<String> modelProperties) {
+            Set<String> modelProperties,
+            Interpolator interpolator) {
         for (Dependency dependency : dependencies) {
             if (dependency.getSystemPath() == null) {
                 continue;
             }
-            String declared = findDeclaredSystemPath(buildingResult, dependency, managed);
+            String declared = findDeclaredSystemPath(buildingResult, dependency, managed, interpolator);
             if (declared != null && refersOnlyToEnvironment(declared, modelProperties)) {
                 dependency.setSystemPath(declared);
             }
@@ -1484,14 +1521,16 @@ public class FlattenMojo extends AbstractFlattenMojo {
      * before its active profiles. Profile {@code dependencies} are not merged into the effective POM, so they are not
      * searched.
      */
-    private String findDeclaredSystemPath(ModelBuildingResult buildingResult, Dependency dependency, boolean managed) {
+    private String findDeclaredSystemPath(
+            ModelBuildingResult buildingResult, Dependency dependency, boolean managed, Interpolator interpolator) {
         List<String> modelIds = buildingResult.getModelIds();
         if (!managed) {
             List<String> inheriting =
                     flattenDependencyMode == FlattenDependencyMode.direct ? modelIds.subList(0, 1) : modelIds;
             for (String modelId : inheriting) {
                 Model rawModel = buildingResult.getRawModel(modelId);
-                String declared = rawModel == null ? null : findSystemPath(rawModel.getDependencies(), dependency);
+                String declared =
+                        rawModel == null ? null : findSystemPath(rawModel.getDependencies(), dependency, interpolator);
                 if (declared != null) {
                     return declared;
                 }
@@ -1507,7 +1546,8 @@ public class FlattenMojo extends AbstractFlattenMojo {
                 sections.add(profile.getDependencyManagement());
             }
             for (DependencyManagement section : sections) {
-                String declared = section == null ? null : findSystemPath(section.getDependencies(), dependency);
+                String declared =
+                        section == null ? null : findSystemPath(section.getDependencies(), dependency, interpolator);
                 if (declared != null) {
                     return declared;
                 }
@@ -1516,24 +1556,33 @@ public class FlattenMojo extends AbstractFlattenMojo {
         return null;
     }
 
-    private static String findSystemPath(List<Dependency> declarations, Dependency dependency) {
+    private static String findSystemPath(
+            List<Dependency> declarations, Dependency dependency, Interpolator interpolator) {
         for (Dependency declared : declarations) {
-            if (declared.getSystemPath() != null && declares(declared, dependency)) {
+            if (declared.getSystemPath() != null && declares(declared, dependency, interpolator)) {
                 return declared.getSystemPath();
             }
         }
         return null;
     }
 
-    private static boolean declares(Dependency declared, Dependency effective) {
-        return matches(declared.getArtifactId(), effective.getArtifactId())
-                && matches(declared.getGroupId(), effective.getGroupId())
-                && matches(declared.getType(), effective.getType())
-                && matches(declared.getClassifier(), effective.getClassifier());
+    private static boolean declares(Dependency declared, Dependency effective, Interpolator interpolator) {
+        return matches(declared.getArtifactId(), effective.getArtifactId(), interpolator)
+                && matches(declared.getGroupId(), effective.getGroupId(), interpolator)
+                && matches(declared.getType(), effective.getType(), interpolator)
+                && matches(declared.getClassifier(), effective.getClassifier(), interpolator);
     }
 
-    private static boolean matches(String declared, String effective) {
-        return (declared != null && declared.contains("${")) || Objects.equals(declared, effective);
+    private static boolean matches(String declared, String effective, Interpolator interpolator) {
+        if (declared == null || !declared.contains("${")) {
+            return Objects.equals(declared, effective);
+        }
+        try {
+            return Objects.equals(interpolator.interpolate(declared), effective);
+        } catch (InterpolationException e) {
+            // a recursive expression cannot be resolved, so it is compared as written
+            return Objects.equals(declared, effective);
+        }
     }
 
     private boolean refersOnlyToEnvironment(String systemPath, Set<String> modelProperties) {

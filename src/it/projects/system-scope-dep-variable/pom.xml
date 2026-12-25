@@ -47,6 +47,13 @@
       <systemPath>${jdk.lib.dir}/tools.jar</systemPath>
     </dependency>
     <dependency>
+      <groupId>com.oracle.java</groupId>
+      <artifactId>tools-from-launcher</artifactId>
+      <version>8.0</version>
+      <scope>system</scope>
+      <systemPath>${maven.multiModuleProjectDirectory}/lib/tools.jar</systemPath>
+    </dependency>
+    <dependency>
       <groupId>g</groupId>
       <artifactId>${first.artifact}</artifactId>
       <version>1</version>

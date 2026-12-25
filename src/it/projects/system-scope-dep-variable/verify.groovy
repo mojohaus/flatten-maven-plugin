@@ -16,3 +16,9 @@ def fromProperty = flattened.dependencies.dependency.find { it.artifactId.text()
 assert fromProperty.scope.text() == 'system'
 assert !fromProperty.systemPath.text().contains('${')
 assert fromProperty.systemPath.text().replace('\\', '/').endsWith('/lib/tools.jar')
+
+// an artifactId built from a property must not lend its path to another dependency
+def first = flattened.dependencies.dependency.find { it.artifactId.text() == 'a' }
+assert first.systemPath.text() == '${java.home}/lib/a.jar'
+def second = flattened.dependencies.dependency.find { it.artifactId.text() == 'b' }
+assert second.systemPath.text() == '${java.home}/lib/b.jar'

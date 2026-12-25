@@ -1198,28 +1198,24 @@ public class FlattenMojo extends AbstractFlattenMojo {
                     for (Dependency dep : profile.getDependencies()) {
                         Dependency parsedDep = dep.clone();
                         if (managedDependencies.contains(parsedDep)) {
-                            parsedDep.setVersion(
-                                    managedDependencies.resolve(parsedDep).getVersion());
-                            String managedDepScope =
-                                    managedDependencies.resolve(parsedDep).getScope();
-                            if (managedDepScope != null) {
-                                parsedDep.setScope(managedDepScope);
+                            // Like Maven, take from the management only what the dependency does not declare. An
+                            // expression left here names a property of the profile, which the flattened POM lacks.
+                            Dependency managedDep = managedDependencies.resolve(parsedDep);
+                            if (isMissingOrExpression(parsedDep.getVersion()) && managedDep.getVersion() != null) {
+                                parsedDep.setVersion(managedDep.getVersion());
+                            }
+                            if (isMissingOrExpression(parsedDep.getScope()) && managedDep.getScope() != null) {
+                                parsedDep.setScope(managedDep.getScope());
                             }
                             if (parsedDep.getScope() == null) {
                                 parsedDep.setScope("compile");
                             }
-                            String managedDepOptional =
-                                    managedDependencies.resolve(parsedDep).getOptional();
-                            if (managedDepOptional != null) {
-                                parsedDep.setOptional(managedDepOptional);
-                            }
+                            // Maven does not manage the optional flag
                             if (parsedDep.getOptional() == null) {
                                 parsedDep.setOptional("false");
                             }
-                            // like Maven, take the managed exclusions unless the dependency declares its own
                             if (parsedDep.getExclusions().isEmpty()) {
-                                for (Exclusion managedExclusion :
-                                        managedDependencies.resolve(parsedDep).getExclusions()) {
+                                for (Exclusion managedExclusion : managedDep.getExclusions()) {
                                     parsedDep.addExclusion(managedExclusion.clone());
                                 }
                             }
@@ -1245,6 +1241,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
         List<Dependency> dependencies = createFlattenedDependencies(effectivePom);
         cleanPom.setDependencies(dependencies);
         return cleanPom;
+    }
+
+    private static boolean isMissingOrExpression(String value) {
+        return value == null || EXPRESSION_PATTERN.matcher(value).find();
     }
 
     private Model getSourceModel(FlattenDescriptor descriptor, PomProperty<?> property, ModelsFactory modelsFactory)

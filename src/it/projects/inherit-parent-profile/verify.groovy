@@ -31,7 +31,7 @@ assert flattendPom.exists()
 
 def flattendProject = new XmlSlurper().parse(flattendPom)
 assert 0 == flattendProject.dependencies.size()
-// https://github.com/mojohaus/flatten-maven-plugin/issues/14
-//assert 1 ==  flattendProject.profiles.size()
-//assert 2 ==  flattendProject.profiles.profile.size()
-//assert 'parentprofile' ==  flattendProject.profiles.profile[0].id.text()
+assert ['myprofile'] == flattendProject.profiles.profile.collect { it.id.text() }
+
+def log = new File(basedir, 'build.log').text
+assert log.contains('of the parent org.codehaus.mojo.flatten.its:parent-profile: parentprofile.')

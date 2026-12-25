@@ -30,6 +30,7 @@ assert flattendPom.exists()
 
 def flattendProject = new XmlSlurper().parse(flattendPom)
 assert 0 == flattendProject.dependencies.size()
-println "TODO: fix #14 and uncomment the following asserts"
-// assert 'os' == flattendProject.profiles.profile.id.text()
-// assert 1 == flattendProject.profiles.profile.dependencies.size()
+assert 0 == flattendProject.profiles.size()
+
+def log = new File(basedir, 'build.log').text
+assert log.contains('of the parent org.codehaus.mojo.flatten.its:os-profile-active-in-parent_parent: os.')

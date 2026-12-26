@@ -246,8 +246,10 @@ public class FlattenMojo extends AbstractFlattenMojo {
     private static final Pattern EXPRESSION_PATTERN = Pattern.compile("\\$\\{([^}]+)}");
 
     /** The names every consumer can resolve: environment variables and the properties each JVM defines. */
-    private static final Pattern ENVIRONMENT_NAME_PATTERN = Pattern.compile(
-            "env\\..+|java\\..+|os\\.(name|arch|version)|user\\.(name|home|dir)|(file|path)\\.separator");
+    private static final Pattern ENVIRONMENT_NAME_PATTERN =
+            Pattern.compile("env\\..+|os\\.(name|arch|version)|user\\.(name|home|dir)|(file|path)\\.separator"
+                    + "|java\\.(home|version|vendor|vendor\\.url|class\\.(version|path)|library\\.path|io\\.tmpdir)"
+                    + "|java\\.(vm\\.)?specification\\.(version|vendor|name)|java\\.vm\\.(version|vendor|name)");
 
     /**
      * The {@link Settings} used to get active profile properties.

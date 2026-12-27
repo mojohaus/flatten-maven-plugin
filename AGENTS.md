@@ -1,8 +1,5 @@
 # Agent guide for flatten-maven-plugin
 
-This file is for automated agents and human contributors working on this repository. It records
-what the code and the POMs do not make obvious.
-
 ## Layout
 
 - One module with two goals: `flatten` (`FlattenMojo`) and `clean` (`CleanMojo`), in
@@ -32,6 +29,9 @@ what the code and the POMs do not make obvious.
 
 ## Unit tests
 
+For flattening fixes, record the flatten mode and compare the generated POM. Check both the intended
+change and an unrelated element that should survive.
+
 - Fixture projects for unit tests live in `src/test/resources/<case>/pom.xml`. Tests that need
   dependency resolution (`nested-exclusion`, `conflict-winner`) carry their own local repository in
   the fixture's `repository` directory; keep new ones offline the same way.
@@ -56,8 +56,7 @@ what the code and the POMs do not make obvious.
   `setup-customarchive-maven-plugin`, so list both:
   `-Dinvoker.test=custom-packaging,setup-customarchive-maven-plugin`.
 
-- They run in parallel, one per CPU core (`invoker.parallelThreads` 1C), so a test must
-  not depend on another test's output.
+- Keep fixtures independent. Invoker runs one test per core (`invoker.parallelThreads` 1C).
 
 - The forked builds get `JAVA_TOOL_OPTIONS=-XX:TieredStopAtLevel=1 -XX:+UseSerialGC`, so every JVM
   prints a `Picked up JAVA_TOOL_OPTIONS` line on stderr.
@@ -80,8 +79,7 @@ what the code and the POMs do not make obvious.
 
 ## Documentation updates
 
-A change that users or contributors can notice ships with the documentation it affects, in the
-same pull request. A refactor with no visible effect needs none.
+Update affected docs in the same PR for user or contributor changes. Internal refactors need no docs.
 
 - A new or changed parameter, flatten mode or element handling: the Javadoc of `FlattenMojo`,
   `FlattenMode` or `ElementHandling`, which becomes the goal page, and the goal list in
@@ -93,16 +91,13 @@ same pull request. A refactor with no visible effect needs none.
   stale. Keep the flattened POM shown in an example equal to what the plugin
   writes.
 - Recurring questions: `src/site/markdown/faq.md`.
-- A page added, removed or renamed: the menu in `src/site/site.xml`. Never rename a published page;
-  its URL is linked from elsewhere.
-- The Maven or Java requirement, or how to build and release: `README.md`.
-- A new convention, build gate or test fixture: this file.
+- Update the menu in `src/site/site.xml` when pages change. Preserve published URLs.
+- Keep requirements, build and release steps in `README.md`.
+- Record new conventions, gates and fixtures here.
 
 Check the result with `mvn site` and open `target/site/index.html`.
 
 ## Pull requests
 
-- Pull requests are squash- or rebase-merged; merge commits are disabled. Release Drafter builds
-  the release notes from the titles and labels, so the title should describe the change for a
-  user.
+- Squash or rebase only. Release Drafter uses PR titles and labels, so describe the change for users.
 

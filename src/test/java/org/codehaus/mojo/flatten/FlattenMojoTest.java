@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
@@ -44,6 +45,7 @@ import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,6 +60,23 @@ class FlattenMojoTest {
 
     @Inject
     private MavenProject project;
+
+    @Test
+    void preservesTimestampOnlyForIdenticalOutput(@TempDir Path directory) throws Exception {
+        FlattenMojo mojo = new FlattenMojo();
+        Path pom = directory.resolve(".flattened-pom.xml");
+        String original = "<project><version>1</version></project>";
+        String updated = "<project><version>2</version></project>";
+        Files.write(pom, original.getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(pom, FileTime.fromMillis(OLD_TIMESTAMP));
+        FileTime timestamp = Files.getLastModifiedTime(pom);
+
+        mojo.writeStringToFile(original, pom, "UTF-8");
+        assertThat(Files.getLastModifiedTime(pom)).isEqualTo(timestamp);
+
+        mojo.writeStringToFile(updated, pom, "UTF-8");
+        assertThat(Files.readAllBytes(pom)).isEqualTo(updated.getBytes(StandardCharsets.UTF_8));
+    }
 
     /**
      * Test method to check that profile activation file is not interpolated.

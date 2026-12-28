@@ -1197,8 +1197,8 @@ public class FlattenMojo extends AbstractFlattenMojo {
 
     private Model createOriginalPom(Path pomFile) throws MojoExecutionException {
         MavenXpp3Reader reader = new MavenXpp3Reader();
-        try {
-            return reader.read(Files.newInputStream(pomFile));
+        try (InputStream input = Files.newInputStream(pomFile)) {
+            return reader.read(input);
         } catch (IOException | XmlPullParserException e) {
             throw new MojoExecutionException("Error reading raw model.", e);
         }

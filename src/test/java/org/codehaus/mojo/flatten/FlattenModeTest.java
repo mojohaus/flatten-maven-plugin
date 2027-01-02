@@ -31,4 +31,18 @@ class FlattenModeTest {
         assertEquals(FlattenMode.defaults, FlattenMode.forPackaging("jar"));
         assertEquals(FlattenMode.defaults, FlattenMode.forPackaging("maven-plugin"));
     }
+
+    @Test
+    void standaloneBomKeepsOnlyDependencyManagement() {
+        FlattenDescriptor descriptor = FlattenMode.standaloneBom.getDescriptor();
+
+        assertEquals(ElementHandling.remove, descriptor.getParent());
+        assertEquals(ElementHandling.interpolate, descriptor.getDependencyManagement());
+        assertEquals(ElementHandling.remove, descriptor.getBuild());
+        assertEquals(ElementHandling.remove, descriptor.getProperties());
+        assertEquals(ElementHandling.remove, descriptor.getDependencies());
+        assertEquals(ElementHandling.remove, descriptor.getRepositories());
+        assertEquals(ElementHandling.remove, descriptor.getPluginManagement());
+        assertEquals(ElementHandling.remove, descriptor.getProfiles());
+    }
 }

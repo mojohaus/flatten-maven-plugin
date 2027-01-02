@@ -21,6 +21,8 @@ thin release-line leaf                    Maven invocation
 The source hierarchy and reactor do not change. Only each published child POM is collapsed.
 ```
 
+A BOM that inherits a local parent only for its build publishes differently: see [Standalone BOM](example-standalone-bom.html).
+
 Three framework lines across two JDKs
 -------------------------------------
 
@@ -258,7 +260,9 @@ The installed or deployed POM contains both inherited property sets and the publ
 </project>
 ```
 
-The flattened child does not reference either repository-only parent. The `flattenRelativePathParent` control flag is removed when a local parent chain is collapsed. Otherwise, a published parent POM that retains its build configuration also retains the flag for downstream consumers. An empty `relativePath`, a missing local POM, or mismatched local coordinates ends the local chain and leaves that parent for repository resolution. Because each repository-only parent supplies valid defaults, the inherited execution can also run safely when those parents are included in the reactor.
+The flattened child no longer references either repository-only parent. After a local parent chain is collapsed, the plugin removes the `flattenRelativePathParent` flag from POMs with packaging other than `pom`. A published parent with `pom` packaging that retains its build configuration still carries the flag, so its consumers can collapse their own local parents. An empty `relativePath`, a missing local POM, or mismatched local coordinates ends the local chain and leaves that parent for repository resolution. Maven's `-X` shows the coordinate mismatch diagnostic. Because each repository-only parent supplies valid defaults, the inherited execution can also run safely when those parents are included in the reactor.
+
+The plugin copies profiles from collapsed local parents for consumers to activate in their own builds. When the flattened mode retains profiles, a profile declared by the child takes precedence over a parent profile with the same ID. Modules declared only in a parent profile are omitted.
 
 Contributions from Maven 3 model processors are preserved in the published parent POMs. Maven 4 flattens from the source model instead, so such contributions are not preserved there.
 
@@ -267,4 +271,4 @@ Parent versions resolved by Maven
 
 A core extension can resolve a parent version using properties that are absent from the source POM. For example, an extension may supply `platform.parent.version=2.0.0` from a composite POM while the source parent version remains `${platform.parent.version}`. With `flattenRelativePathParent` enabled, an expression left in the published parent version is replaced with Maven's resolved reactor parent version, so the published POM contains `2.0.0`. The property need not be duplicated in the source POM or supplied with `-D` for this reconciliation.
 
-This substitution requires the published parent's groupId and artifactId to match the parents in both Maven's original and effective project models. A different external parent promoted from a collapsed local chain is not replaced. Before writing the flattened POM, the plugin rejects any retained parent whose version is missing or still contains an expression, including promoted external parents. The reconciliation and validation are only enabled by `flattenRelativePathParent`; the requirement for independently resolvable local parents and their defaults still applies.
+This substitution requires the published parent's groupId and artifactId to match the parents in both Maven's original and effective project models. An external parent promoted from a collapsed local chain takes its version from the local parent's own effective model instead, so the expression resolves as it did when Maven built that parent. A local parent whose version is itself an expression, such as `${revision}`, is matched by its effective coordinates. Before writing the flattened POM, the plugin rejects any retained parent whose version is missing or still contains an expression, including promoted external parents. The reconciliation and validation are only enabled by `flattenRelativePathParent`; the requirement for independently resolvable local parents and their defaults still applies.

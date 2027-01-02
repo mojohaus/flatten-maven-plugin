@@ -12,7 +12,18 @@
   <packaging>pom</packaging>
   <modules>
     <module>child</module>
+    <module>ci-friendly-child</module>
+    <module>bom</module>
   </modules>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>localhost</groupId>
+        <artifactId>managed-by-the-local-parent</artifactId>
+        <version>${it.managed.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <build>
     <plugins>
       <plugin>

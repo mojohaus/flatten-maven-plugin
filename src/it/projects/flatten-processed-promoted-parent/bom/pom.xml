@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.codehaus.mojo.flatten.its</groupId>
+    <artifactId>unresolved-promoted-local-parent</artifactId>
+    <version>LOCAL</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+  <artifactId>processed-local-parent-bom</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <configuration>
+          <flattenMode>standaloneBom</flattenMode>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

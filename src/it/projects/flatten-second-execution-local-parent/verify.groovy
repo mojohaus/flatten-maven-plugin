@@ -16,12 +16,11 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-import groovy.xml.XmlSlurper
-
-def root = new XmlSlurper().parse(new File(basedir, 'target/.flattened-pom.xml'))
-assert 'parent-depMngt' == root.parent.artifactId.text()
-assert '2' == root.parent.version.text()
-assert !new File(basedir, 'child/target/.flattened-pom.xml').exists()
-
-def log = new File(basedir, 'build.log').text
-assert log.contains('Unresolved published parent version for org.codehaus.mojo.flatten.its:parent-depMngt: ${it.parent.version}')
+// Both executions flatten the source POM, so both keep the local parent and resolve the revision.
+[new File( basedir, 'target/.flattened-pom.xml' ), new File( basedir, 'target/second/.flattened-pom.xml' )].each {
+    def text = it.text
+    assert text.contains( '<relativePath>common-pom.xml</relativePath>' ) : it
+    assert text.contains( '<version>1.2.3.4</version>' ) : it
+    assert !text.contains( '${revision}' ) : it
+}
+true

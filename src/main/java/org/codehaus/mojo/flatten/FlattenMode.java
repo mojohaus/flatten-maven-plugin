@@ -64,6 +64,24 @@ public enum FlattenMode {
     bom,
 
     /**
+     * For a <code>pom</code> packaged BOM that inherits a parent for its build only. Publishes the
+     * {@link Model#getDependencyManagement() dependencyManagement} of the source model, interpolated, including that
+     * of any collapsed local parents, and removes the
+     * {@link Model#getParent() parent}, {@link Model#getBuild() build} including its plugin management,
+     * {@link Model#getProperties() properties}, {@link Model#getDependencies() dependencies},
+     * {@link Model#getRepositories() repositories} and {@link Model#getProfiles() profiles}. Local
+     * parents are collapsed only with <code>flattenRelativePathParent</code>; the local parent chain is the
+     * publication boundary. Management inherited from
+     * an external parent is never published. Import-scoped entries stay imports, so an importer still receives what
+     * they manage. The mode is a contract: <code>pomElements</code> that change the handling of these elements are
+     * rejected. <code>reactorArtifactsOnly</code> filters managed entries by full reactor membership and skip
+     * properties, while retaining imports.
+     *
+     * @since 1.10.3
+     */
+    standaloneBom,
+
+    /**
      * The default mode that removes all {@link FlattenDescriptor optional POM elements} except
      * {@link Model#getRepositories() repositories}.
      */
@@ -164,6 +182,16 @@ public enum FlattenMode {
                 descriptor.setUrl(ElementHandling.interpolate);
                 descriptor.setChildProjectUrlInheritAppendPath(ElementHandling.interpolate);
                 descriptor.setVersion(ElementHandling.resolve);
+                break;
+            case standaloneBom:
+                descriptor.setParent(ElementHandling.remove);
+                descriptor.setDependencyManagement(ElementHandling.interpolate);
+                descriptor.setBuild(ElementHandling.remove);
+                descriptor.setPluginManagement(ElementHandling.remove);
+                descriptor.setProperties(ElementHandling.remove);
+                descriptor.setDependencies(ElementHandling.remove);
+                descriptor.setRepositories(ElementHandling.remove);
+                descriptor.setProfiles(ElementHandling.remove);
                 break;
             case clean:
                 // nothing to do...

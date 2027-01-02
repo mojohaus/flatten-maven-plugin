@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <!-- A local parent in a sibling file, so the child's relativePath only resolves from the project directory. -->
+  <groupId>org.codehaus.mojo.flatten.its</groupId>
+  <artifactId>flatten-second-execution-local-parent-common</artifactId>
+  <version>LOCAL</version>
+  <packaging>pom</packaging>
+</project>

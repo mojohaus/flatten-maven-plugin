@@ -94,7 +94,7 @@ public final class CompositeOnlyParentModelProcessor implements ModelProcessor {
 
     private void apply(Model model, Path pom) throws IOException {
         Parent parent = model.getParent();
-        if (pom == null || parent == null || !"${it.parent.version}".equals(parent.getVersion())) {
+        if (pom == null || parent == null) {
             return;
         }
         Path composite = pom.toAbsolutePath().getParent().resolve("composite-pom.xml");
@@ -102,11 +102,17 @@ public final class CompositeOnlyParentModelProcessor implements ModelProcessor {
             return;
         }
         Model shared = reader.read(composite.toFile(), Collections.emptyMap());
-        String version = shared.getProperties().getProperty("it.parent.version");
-        if (version == null || version.trim().isEmpty()) {
-            throw new IOException("Missing it.parent.version in " + composite);
+        if ("${it.parent.version}".equals(parent.getVersion())) {
+            String version = shared.getProperties().getProperty("it.parent.version");
+            if (version == null || version.trim().isEmpty()) {
+                throw new IOException("Missing it.parent.version in " + composite);
+            }
+            model.getProperties().putAll(shared.getProperties());
+            parent.setVersion(version);
         }
-        model.getProperties().putAll(shared.getProperties());
-        parent.setVersion(version);
+        String relativePath = shared.getProperties().getProperty("it.parent.relativePath");
+        if (relativePath != null) {
+            parent.setRelativePath(relativePath);
+        }
     }
 }

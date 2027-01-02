@@ -51,10 +51,14 @@ assert 'org.codehaus.mojo.flatten.its' == childProject.parent.groupId.text()
 assert '1.2.3.4' == childProject.version.text()
 assert 'repository-value' == childProject.properties.'repository.property'.text()
 assert 'module-value' == childProject.properties.'module.property'.text()
-assert 'profile-value' == childProject.properties.'active.parent.property'.text()
+// Local parent profiles are copied for consumers to evaluate, not injected at flatten time.
+assert 0 == childProject.properties.'active.parent.property'.size()
+def inheritedProfile = childProject.profiles.profile.find { it.id.text() == 'active-parent-profile' }
+assert 'profile-value' == inheritedProfile.properties.'active.parent.property'.text()
 assert repositoryProject.build.plugins.plugin.find {
     it.artifactId.text() == 'flatten-maven-plugin'
 }
 .configuration.flattenRelativePathParent.text() == 'true'
-assert !modulePom.text.contains('<flattenRelativePathParent>')
-assert !childPom.text.contains('<flattenRelativePathParent>')
+// Published parents keep the setting for their consumers' local parents.
+assert modulePom.text.contains('<flattenRelativePathParent>true</flattenRelativePathParent>')
+assert childPom.text.contains('<flattenRelativePathParent>true</flattenRelativePathParent>')

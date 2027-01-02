@@ -45,4 +45,12 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>inactive-control-profile</id>
+      <properties>
+        <merged.parent.property>parent</merged.parent.property>
+      </properties>
+    </profile>
+  </profiles>
 </project>

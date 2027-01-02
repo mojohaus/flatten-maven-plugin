@@ -17,7 +17,7 @@ For a complete specification of how the flattened POM is built see [here](flatte
 
 ## Goals
 
-- [flatten:flatten](flatten-mojo.html) generates the flattened POM and sets it as file of the maven project.
+- [flatten:flatten](flatten-mojo.html) generates the flattened POM and can set it as the Maven project's POM. Set `flattenRelativePathParent` to [collapse build-only local parents](examples/example-relative-path-parent.html) into the published POM.
 - [flatten:clean](clean-mojo.html) removes any files created by `flatten:flatten`.
 
 ## Usage

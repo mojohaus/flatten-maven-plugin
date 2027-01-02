@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.util.HashSet;
 import java.util.Properties;
@@ -33,6 +34,7 @@ import java.util.Set;
 
 import org.apache.maven.api.plugin.testing.InjectMojo;
 import org.apache.maven.api.plugin.testing.MojoParameter;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
@@ -60,6 +62,9 @@ class FlattenMojoTest {
 
     @Inject
     private MavenProject project;
+
+    @Inject
+    private MavenSession session;
 
     @Test
     void preservesTimestampOnlyForIdenticalOutput(@TempDir Path directory) throws Exception {
@@ -95,6 +100,17 @@ class FlattenMojoTest {
         assertThat(profileActivationFile(flattenMojo.getFlattenedPomFile())).isEqualTo(profileActivationFile(pom));
     }
 
+    @Test
+    void rejectsUnresolvedPublishedParentVersion() throws Exception {
+        Model pom = readPom(Paths.get("src/test/resources/flatten-unresolved-promoted-parent/pom.xml"));
+
+        assertThatThrownBy(() -> FlattenMojo.validatePublishedParentVersion(pom.getParent()))
+                .isInstanceOf(MojoExecutionException.class)
+                .hasMessageContaining(
+                        "Unresolved published parent version for org.codehaus.mojo.flatten.its:parent-depMngt: "
+                                + "${it.parent.version}");
+    }
+
     private static String profileActivationFile(Path pom) throws Exception {
         return readPom(pom).getProfiles().get(0).getActivation().getFile().getExists();
     }
@@ -111,6 +127,34 @@ class FlattenMojoTest {
         flattenMojo.execute();
 
         assertThat(readPom(flattenMojo.getFlattenedPomFile()).getVersion()).isEqualTo("1.2.3.4");
+    }
+
+    @Test
+    void normalizesOnlyTheDefaultParentRelativePathForComparison() {
+        Model source = modelWithParentRelativePath(null);
+        Model comparison = modelWithParentRelativePath("../pom.xml");
+
+        FlattenMojo.normalizeMavenDefaultsForComparison(comparison, source);
+
+        assertThat(comparison.getParent().getRelativePath()).isNull();
+    }
+
+    @Test
+    void keepsAnExplicitEmptyParentRelativePathForComparison() {
+        Model source = modelWithParentRelativePath(null);
+        Model comparison = modelWithParentRelativePath("");
+
+        FlattenMojo.normalizeMavenDefaultsForComparison(comparison, source);
+
+        assertThat(comparison.getParent().getRelativePath()).isEmpty();
+    }
+
+    private static Model modelWithParentRelativePath(String relativePath) {
+        Model model = new Model();
+        Parent parent = new Parent();
+        parent.setRelativePath(relativePath);
+        model.setParent(parent);
+        return model;
     }
 
     @Test
@@ -228,25 +272,90 @@ class FlattenMojoTest {
                 .filter(plugin -> "flatten-maven-plugin".equals(plugin.getArtifactId()))
                 .findFirst()
                 .orElseThrow(AssertionError::new);
-        assertThat(((Xpp3Dom) flattenPlugin.getConfiguration()).getChild("flattenRelativePathParent"))
-                .isNull();
+        // A published parent keeps the setting for its consumers' local parents.
+        assertThat(((Xpp3Dom) flattenPlugin.getConfiguration())
+                        .getChild("flattenRelativePathParent")
+                        .getValue())
+                .isEqualTo("true");
     }
 
     @Test
-    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-local-parent/pom.xml")
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-local-parent-jar/pom.xml")
     @MojoParameter(name = "flattenMode", value = "resolveCiFriendliesOnly")
     @MojoParameter(name = "flattenRelativePathParent", value = "true")
-    void inheritsActiveLocalParentProfiles(FlattenMojo flattenMojo) throws Exception {
+    void removesFlattenRelativePathParentFromArtifactPoms(FlattenMojo flattenMojo) throws Exception {
         Model flattenedPom = flatten(flattenMojo);
 
-        assertThat(flattenedPom.getProperties()).containsEntry("active.parent.property", "profile-value");
+        Plugin flattenPlugin = flattenedPom.getBuild().getPlugins().stream()
+                .filter(plugin -> "flatten-maven-plugin".equals(plugin.getArtifactId()))
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+        Xpp3Dom configuration = (Xpp3Dom) flattenPlugin.getConfiguration();
+        assertThat(configuration == null ? null : configuration.getChild("flattenRelativePathParent"))
+                .isNull();
+        Profile profile = flattenedPom.getProfiles().stream()
+                .filter(candidate -> "inactive-control-profile".equals(candidate.getId()))
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+        assertThat(profile.getBuild().getPlugins().get(0).getConfiguration()).isNull();
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-ci-friendly-local-parent/child-pom.xml")
+    @MojoParameter(name = "flattenMode", value = "resolveCiFriendliesOnly")
+    @MojoParameter(name = "flattenRelativePathParent", value = "true")
+    void keepsLocalParentWithDifferentResolvedVersion(FlattenMojo flattenMojo) throws Exception {
+        String previousRevision = session.getUserProperties().getProperty("revision");
+        try {
+            session.getUserProperties().setProperty("revision", "1.2.3.4");
+            Parent mismatchedParent = new Parent();
+            mismatchedParent.setGroupId("org.codehaus.mojo.flatten");
+            mismatchedParent.setArtifactId("ci-friendly-local-parent");
+            mismatchedParent.setVersion("9.9.9");
+            mismatchedParent.setRelativePath("parent-pom.xml");
+            Model child = new Model();
+            child.setParent(mismatchedParent);
+
+            Model flattenedPom = flattenMojo.collapseRelativePathParent(
+                    child, project.getFile().toPath(), new HashSet<>());
+
+            assertThat(flattenedPom.getParent().getVersion()).isEqualTo("9.9.9");
+        } finally {
+            restoreRevision(previousRevision);
+        }
+    }
+
+    private void restoreRevision(String revision) {
+        if (revision == null) {
+            session.getUserProperties().remove("revision");
+        } else {
+            session.getUserProperties().setProperty("revision", revision);
+        }
     }
 
     @Test
     @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-local-parent/pom.xml")
     @MojoParameter(name = "flattenMode", value = "resolveCiFriendliesOnly")
     @MojoParameter(name = "flattenRelativePathParent", value = "true")
-    void removesFlattenRelativePathParentFromProfiles(FlattenMojo flattenMojo) throws Exception {
+    void copiesLocalParentProfilesUnevaluated(FlattenMojo flattenMojo) throws Exception {
+        Model flattenedPom = flatten(flattenMojo);
+
+        assertThat(flattenedPom.getProperties()).doesNotContainKey("active.parent.property");
+        assertThat(flattenedPom.getProfiles())
+                .extracting(Profile::getId)
+                .containsExactly("active-parent-profile", "inactive-control-profile");
+        assertThat(flattenedPom.getProfiles().get(0).getProperties())
+                .containsEntry("active.parent.property", "profile-value");
+        Profile merged = flattenedPom.getProfiles().get(1);
+        assertThat(merged.getProperties()).containsEntry("merged.parent.property", "parent");
+        assertThat(merged.getActivation().getProperty().getName()).isEqualTo("never.activate.flatten.control.profile");
+    }
+
+    @Test
+    @InjectMojo(goal = "flatten", pom = "src/test/resources/flatten-local-parent/pom.xml")
+    @MojoParameter(name = "flattenMode", value = "resolveCiFriendliesOnly")
+    @MojoParameter(name = "flattenRelativePathParent", value = "true")
+    void keepsFlattenRelativePathParentInPublishedParentProfiles(FlattenMojo flattenMojo) throws Exception {
         Model flattenedPom = flatten(flattenMojo);
 
         Profile profile = flattenedPom.getProfiles().stream()
@@ -257,7 +366,10 @@ class FlattenMojoTest {
                 .filter(plugin -> "flatten-maven-plugin".equals(plugin.getArtifactId()))
                 .findFirst()
                 .orElseThrow(AssertionError::new);
-        assertThat(flattenPlugin.getConfiguration()).isNull();
+        assertThat(((Xpp3Dom) flattenPlugin.getConfiguration())
+                        .getChild("flattenRelativePathParent")
+                        .getValue())
+                .isEqualTo("true");
     }
 
     @Test
